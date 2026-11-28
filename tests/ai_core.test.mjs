@@ -42,6 +42,7 @@ async function fixture(t) {
                 store.set(session.id, session); return session;
             },
             prompt: async input => {
+                assert.match(input.id, /^msg_/, "OpenCode requires the msg_ prefix");
                 calls.push(["prompt", input]);
                 const list = messages.get(input.sessionID) || [];
                 list.push({ type: "user", text: input.text, id: input.id },
@@ -190,7 +191,7 @@ test("work creation and steering stay in OpenCode and do not elevate permissions
     const prompt = f.calls.find(([name]) => name === "prompt")[1];
     assert.equal(prompt.sessionID, "sesTest");
     assert.equal(prompt.delivery, "steer");
-    assert.match(prompt.id, /^msg/);
+    assert.match(prompt.id, /^msg_/);
     await f.controller.work({ action: "interrupt", id: "sesTest" });
     assert.deepEqual(f.calls.find(([name]) => name === "interrupt")[1], { sessionID: "sesTest", resume: false });
     await f.controller.work({ action: "open", id: "sesTest" });
@@ -221,9 +222,25 @@ test("failure does not resubmit inference or leak provider error text", async t 
     await f.controller.refresh();
     let count = 0;
     f.client.session.prompt = async () => { count++; throw new Error("DO_NOT_EMIT"); };
-    await f.controller.ask({ prompt: "Question", model });
+    await assert.rejects(f.controller.ask({ prompt: "Question", model }), error => {
+        assert.ok(!error.message.includes("DO_NOT_EMIT"));
+        return /failed|unknown/.test(error.message);
+    });
     assert.equal(count, 1);
     assert.ok(!JSON.stringify(f.events).includes("DO_NOT_EMIT"));
+    assert.equal(f.controller.askPending, null);
+});
+test("Ask API validation errors are surfaced as failures without exposing raw details", async t => {
+    const f = await fixture(t);
+    await f.controller.refresh();
+    let count = 0;
+    f.client.session.prompt = async () => {
+        count++;
+        throw Object.assign(new Error("DO_NOT_EMIT"), { name: "InvalidRequestError" });
+    };
+    await assert.rejects(f.controller.ask({ prompt: "Question", model }), error =>
+        /rejected.*InvalidRequestError/.test(error.message) && !error.message.includes("DO_NOT_EMIT"));
+    assert.equal(count, 1);
     assert.equal(f.controller.askPending, null);
 });
 test("Ask profile changes are preserved rather than overwritten", async t => {

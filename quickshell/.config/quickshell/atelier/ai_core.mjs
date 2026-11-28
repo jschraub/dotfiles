@@ -279,7 +279,7 @@ export class AIController {
             this.send("chat", this.chat);
             // The API acknowledges queuing. No retry after an ambiguous disconnect.
             await client.session.prompt({ sessionID: id, text: prompt,
-                id: "msg" + randomBytes(16).toString("hex"), delivery: "queue" }, bounded());
+                id: "msg_" + randomBytes(16).toString("hex"), delivery: "queue" }, bounded());
             await client.experimental.session.wait({ sessionID: id }, { signal: controller.signal });
             if (!controller.signal.aborted) {
                 await this.readChat(client, id);
@@ -288,7 +288,12 @@ export class AIController {
             }
         } catch (error) {
             if (error instanceof InputError) throw error;
-            this.send("notice", { message: "Question failed or was interrupted. It was not resubmitted. Reopen the conversation in OpenCode to check its state." });
+            if (controller.signal.aborted) return;
+            // Raw provider/API errors can contain prompts, headers and credentials.
+            // Reject the action so the bridge reports ok:false, never silent success.
+            throw new InputError(error.name === "InvalidRequestError"
+                ? "OpenCode rejected the Ask request (InvalidRequestError). Nothing was resubmitted. Open the conversation in OpenCode to check its state."
+                : "Question failed or its outcome is unknown. Nothing was resubmitted. Open the conversation in OpenCode to check its state.");
         } finally {
             this.askPending = null; this.askSessionID = "";
             this.send("ask-busy", { busy: false });
@@ -340,7 +345,7 @@ export class AIController {
                 if (session.metadata?.["atelier-kind"] === "ask")
                     throw new InputError("Use Ask to continue this conversation.");
                 await client.session.prompt({ sessionID: id, text: text(request.prompt),
-                    id: "msg" + randomBytes(16).toString("hex"), delivery: "steer" }, bounded());
+                    id: "msg_" + randomBytes(16).toString("hex"), delivery: "steer" }, bounded());
                 this.send("notice", { message: "Message queued in OpenCode. It was not sent to any other session." });
             } else if (request.action === "interrupt") {
                 const result = await client.session.interrupt({ sessionID: id, resume: false }, bounded());
