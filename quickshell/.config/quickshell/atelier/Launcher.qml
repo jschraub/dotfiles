@@ -251,9 +251,12 @@ ColumnLayout {
             }
             contentItem: RowLayout {
                 spacing: 12
-                Image {
-                    source: Quickshell.iconPath((row.modelData.icon || "application-x-executable").split(" ")[0])
-                    sourceSize.width: 28; sourceSize.height: 28; Layout.leftMargin: 12
+                CommandIcon {
+                    name: row.modelData.icon || ""
+                    nativeIcon: row.modelData.kind === "app" || row.modelData.kind === "action"
+                        || row.modelData.kind === "file"
+                    fallbackName: row.modelData.kind === "file" ? "file" : "application"
+                    Layout.preferredWidth: 28; Layout.preferredHeight: 28; Layout.leftMargin: 12
                 }
                 ColumnLayout {
                     spacing: 3; Layout.fillWidth: true
