@@ -30,22 +30,10 @@
     }
   },
   "mcp": {
-    "cloudflare": {
-      "type": "remote",
-      "url": "https://mcp.cloudflare.com/mcp"
-    },
     "servers": {
-      "azure-personal-readonly": {
-        "type": "local",
-        "command": [
-          "/home/jars/media-portal-setup/start-azure-personal-readonly.sh"
-        ]
-      },
-      "azure-revel-readonly": {
-        "type": "local",
-        "command": [
-          "/home/jars/media-portal-setup/start-azure-revel-readonly.sh"
-        ]
+      "cloudflare": {
+        "type": "remote",
+        "url": "https://mcp.cloudflare.com/mcp"
       }
     }
   },
