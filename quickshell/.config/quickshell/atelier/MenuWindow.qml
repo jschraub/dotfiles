@@ -16,9 +16,9 @@ PanelWindow {
     WlrLayershell.layer: WlrLayer.Overlay
     WlrLayershell.keyboardFocus: visible ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
     color: "transparent"
-    property bool centered: ["launcher", "bindings", "power", "clipboard"].includes(shell.panel)
-    property real preferredWidth: shell.panel === "bindings" ? 940 : ["launcher", "clipboard"].includes(shell.panel) ? 680 : shell.panel === "sharing" ? 620 : shell.panel === "power" ? 460 : 420
-    property real preferredHeight: ({ bindings: 700, launcher: 530, audio: 270, network: 650,
+    property bool centered: ["launcher", "ai", "bindings", "power", "clipboard"].includes(shell.panel)
+    property real preferredWidth: shell.panel === "bindings" ? 940 : shell.panel === "ai" ? 820 : ["launcher", "clipboard"].includes(shell.panel) ? 680 : shell.panel === "sharing" ? 620 : shell.panel === "power" ? 460 : 420
+    property real preferredHeight: ({ bindings: 700, launcher: 640, ai: 760, audio: 270, network: 650,
                                       calendar: 430, power: 340, notifications: 570, audioDevices: 570,
                                       bluetooth: 570, media: 430, tray: 470, clipboard: 620, sharing: 760 })[shell.panel] || 300
     readonly property rect cardGeometry: Qt.rect(card.x, card.y, card.width, card.height)
@@ -36,7 +36,7 @@ PanelWindow {
         id: card
         objectName: "menu-card"
         Accessible.role: Accessible.Pane
-        Accessible.name: ({ launcher: "Applications", bindings: "Keyboard shortcuts", audio: "Sound", audioDevices: "Audio devices",
+        Accessible.name: ({ launcher: "Command center", ai: "AI Ask and Work", bindings: "Keyboard shortcuts", audio: "Sound", audioDevices: "Audio devices",
             bluetooth: "Bluetooth", media: "Media", tray: "System tray", network: "Connectivity", calendar: "Calendar",
             power: "Session and power", notifications: "Notifications", clipboard: "Clipboard", sharing: "Screen sharing" })[shell.panel] || "Atelier"
         width: Math.min(window.preferredWidth, window.width - 32)
@@ -77,7 +77,8 @@ PanelWindow {
                     })
                     sourceComponent: {
                         switch (shell.panel) {
-                        case "launcher": return launcher;
+                         case "launcher": return launcher;
+                         case "ai": return ai;
                         case "bindings": return bindings;
                         case "audio": return audio;
                         case "audioDevices": return audioDevices;
@@ -105,10 +106,17 @@ PanelWindow {
             }
         }
     }
-    Shortcut { sequence: "Escape"; enabled: window.visible; onActivated: shell.close() }
+    Shortcut {
+        sequence: "Escape"; enabled: window.visible; autoRepeat: false
+        onActivated: {
+            if (contents.item && typeof contents.item.dismiss === "function" && contents.item.dismiss()) return;
+            shell.close();
+        }
+    }
     Shortcut { sequence: "Tab"; enabled: window.visible; onActivated: window.focusNext(true) }
     Shortcut { sequence: "Shift+Tab"; enabled: window.visible; onActivated: window.focusNext(false) }
     Component { id: launcher; Launcher { shell: window.shell } }
+    Component { id: ai; AIPanel { shell: window.shell } }
     Component { id: bindings; Bindings { shell: window.shell } }
     Component { id: audio; AudioPanel { shell: window.shell } }
     Component { id: audioDevices; AudioDevicesPanel { shell: window.shell } }

@@ -12,6 +12,7 @@ import shutil
 import socket
 import stat
 import subprocess
+import xml.etree.ElementTree as ET
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -77,6 +78,8 @@ class Audit:
             self.report('UNKNOWN', package, 'source package missing')
             return
         for file in sorted(source.rglob('*')):
+            if '__pycache__' in file.relative_to(source).parts or file.suffix in ('.pyc', '.pyo'):
+                continue
             if file.is_file():
                 self.file(file, self.home / file.relative_to(source), linked=True)
 
@@ -193,21 +196,41 @@ class Audit:
         except OSError:
             self.report('UNKNOWN', str(target), 'not readable; inspect as administrator (audit never runs sudo)')
 
-    def nautilus(self):
-        self.packages(['nautilus', 'polkit', 'gvfs', 'gvfs-mtp', 'gvfs-smb', 'python', 'inter-font', 'breeze-icons'])
-        self.stow('gtk-4.0')
+    def thunar(self):
+        self.packages(['thunar', 'thunar-archive-plugin', 'tumbler', 'xarchiver', 'polkit',
+                       'gvfs', 'gvfs-mtp', 'gvfs-smb', 'python', 'inter-font', 'breeze-icons'])
         self.stow('desktop-theme')
-        for schema, key, expected in [
-            ('org.gnome.desktop.interface', 'color-scheme', "'prefer-dark'"),
-            ('org.gnome.desktop.interface', 'gtk-theme', "'Atelier'"),
-            ('org.gnome.nautilus.preferences', 'default-folder-viewer', "'list-view'"),
-            ('org.gnome.nautilus.list-view', 'default-zoom-level', "'small'"),
-            ('org.gnome.desktop.wm.preferences', 'button-layout', "''"),
-            ('org.gnome.nautilus.preferences', 'show-hidden-files', 'true'),
-            ('org.gnome.nautilus.preferences', 'default-sort-order', "'name'"),
-            ('org.gnome.nautilus.preferences', 'recursive-search', "'local-only'"),
-        ]:
-            self.value(f'{schema} {key}', ['gsettings', 'get', schema, key], expected)
+        for key, (_, expected) in json.loads((self.root / 'thunar/preferences.json').read_text()).items():
+            self.value(f'Thunar {key}', ['xfconf-query', '-c', 'thunar', '-p', '/' + key], expected)
+        self.value('Default file manager', ['xdg-mime', 'query', 'default', 'inode/directory'], 'thunar.desktop')
+        config = Path(os.environ.get('XDG_CONFIG_HOME') or self.home / '.config')
+        try:
+            current = ET.parse(config / 'Thunar/uca.xml').getroot()
+            desired = ET.parse(self.root / 'thunar/uca.xml').getroot()
+            for action in desired:
+                identifier = action.findtext('unique-id')
+                matches = [a for a in current if a.findtext('unique-id') == identifier]
+                expected = {c.tag: c.text or '' for c in action}
+                if identifier == 'atelier-zed' and not shutil.which('zeditor'):
+                    expected['command'] = 'zed %F'
+                same = len(matches) == 1 and {c.tag: c.text or '' for c in matches[0]} == expected
+                self.report('OK' if same else 'DRIFT', f'Thunar action {identifier}')
+        except (OSError, ET.ParseError):
+            self.report('DRIFT', 'Thunar custom actions', 'missing or invalid XML')
+
+    def ai(self):
+        self.stow('quickshell')
+        data = Path(os.environ.get('XDG_DATA_HOME') or self.home / '.local/share')
+        runtime = data / 'atelier/ai-runtime'
+        for name in ('package.json', 'package-lock.json', 'client.mjs'):
+            self.file(self.root / 'atelier-ai' / name, runtime / name)
+        expected = json.loads((self.root / 'atelier-ai/package.json').read_text())['dependencies']['@opencode/client']
+        try:
+            installed = json.loads((runtime / 'node_modules/@opencode/client/package.json').read_text())['version']
+        except (OSError, ValueError, KeyError):
+            installed = ''
+        self.report('OK' if installed == expected else 'DRIFT', 'Atelier OpenCode client runtime',
+                    '' if installed == expected else 'run ./setup.sh ai; no credentials are installed')
 
     def theme(self):
         result = subprocess.run(['python3', str(self.root / 'scripts/render_theme.py'), '--check'],
@@ -416,7 +439,7 @@ class Audit:
             self.stow('hyprland-common')
         elif item == 'greetd' and Path('/etc/atelier/access/greeter-selected').is_file():
             self.access()
-        elif item in ['tty', 'greetd', 'upall', 'nautilus', 'theme', 'zed', 'access', 'casting', 'keyring']:
+        elif item in ['tty', 'greetd', 'upall', 'thunar', 'ai', 'theme', 'zed', 'access', 'casting', 'keyring']:
             getattr(self, item)()
         elif item == 'pam':
             self.file(self.root / 'pam-setup/etc/pam.d/hyprlock', Path('/etc/pam.d/hyprlock'), mode=0o644, uid=0, gid=0)

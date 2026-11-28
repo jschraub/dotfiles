@@ -40,7 +40,7 @@ SCRIPTS = {
     'zed': ('scripts/setup_zed.py', 'setup-zed.sh', 'scripts/apply_theme.py'),
     'keyring': ('scripts/setup-oo7.sh',),
 }
-MANUAL = ('setup-nautilus.sh', 'setup-tty.sh', 'setup-cloudflare-skills.sh',
+MANUAL = ('setup-thunar.sh', 'scripts/configure_thunar.py', 'thunar/', 'scripts/setup_atelier_ai.py', 'atelier-ai/', 'setup-tty.sh', 'setup-cloudflare-skills.sh',
           'setup-mattpocock-skills.sh', 'install-', 'pam-setup/', 'upall-setup/',
           'matrix-setup/', 'scripts/setup-atelier-access.sh', 'scripts/cleanup-atelier.sh')
 

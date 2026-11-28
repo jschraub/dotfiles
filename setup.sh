@@ -39,7 +39,7 @@ STOW_NO_FOLDING=0
 #   STOW[id]    space-separated stow package dirs to link
 #   HANDLER[id] optional function name overriding the generic install+stow
 
-ORDER=(hyprland quickshell access keyring ghostty fish nautilus gaming backgrounds avatars zed opencode theme casting cloudflare-skills mattpocock-skills matrix greetd tty)
+ORDER=(hyprland quickshell ai access keyring ghostty fish thunar gaming backgrounds avatars zed opencode theme casting cloudflare-skills mattpocock-skills matrix greetd tty)
 
 declare -A LABEL PKGS STOW HANDLER OPTIONAL
 
@@ -73,8 +73,8 @@ PKGS[fish]="fish fzf fnm libsecret"
 STOW[fish]="editor fish"
 HANDLER[fish]=handle_fish
 
-LABEL[nautilus]="Nautilus file manager + GTK4 tweaks (delegates setup-nautilus.sh)"
-HANDLER[nautilus]=handle_nautilus
+LABEL[thunar]="Thunar file manager + Atelier styling and local editor/terminal actions"
+HANDLER[thunar]=handle_thunar
 
 LABEL[gaming]="Steam + Lutris game launchers (hypr binds SUPER+G / SUPER+H)"
 PKGS[gaming]="steam lutris"
@@ -89,6 +89,10 @@ LABEL[opencode]="OpenCode config + OpenCode Quota usage plugin"
 PKGS[opencode]="nodejs"
 STOW[opencode]="opencode"
 HANDLER[opencode]=handle_opencode
+
+LABEL[ai]="Atelier AI Ask/Work bridge (pinned OpenCode client, no credentials)"
+PKGS[ai]="nodejs npm python"
+HANDLER[ai]=handle_ai
 
 LABEL[zed]="Zed code editor + Atelier Amber theme + default editor integration"
 PKGS[zed]="zed python inter-font ttf-cascadia-code-nerd"
@@ -172,6 +176,7 @@ safe_stow() {
     local f rel target bak
     while IFS= read -r f; do
         rel="${f#"$SCRIPT_DIR/$pkg/"}"
+        case "$rel" in */__pycache__/*|*.pyc|*.pyo) continue ;; esac
         target="$HOME/$rel"
         [[ -e "$target" && ! -L "$target" ]] || continue
         # Already owned by this repo (folded symlink in an ancestor)? Leave it.
@@ -181,7 +186,7 @@ safe_stow() {
         mkdir -p "$(dirname "$bak")"
         mv "$target" "$bak"
     done < <(find "$SCRIPT_DIR/$pkg" -type f)
-    local flags=(-R)
+    local flags=(-R '--ignore=(^|/)__pycache__($|/)|\.py[co]$')
     [[ $STOW_NO_FOLDING -eq 1 ]] && flags+=(--no-folding)
     if stow "${flags[@]}" -t "$HOME" -d "$SCRIPT_DIR" "$pkg"; then
         ok "stowed $pkg"
@@ -269,7 +274,7 @@ handle_fish() {
         || warn "fisher update hiccup — run 'fisher update' in fish manually (Tide may ask config questions once)"
 }
 
-handle_nautilus()          { delegate setup-nautilus.sh; }
+handle_thunar()            { delegate setup-thunar.sh; }
 handle_zed() {
     pkg_install ${PKGS[zed]} || return
     delegate setup-zed.sh
@@ -306,6 +311,15 @@ handle_opencode() {
     STOW_NO_FOLDING=1
     safe_stow opencode
     STOW_NO_FOLDING=0
+}
+handle_ai() {
+    pkg_install ${PKGS[ai]} || return
+    safe_stow quickshell || return
+    if [[ "$DRY_RUN" == 1 ]]; then
+        info "[dry-run] would install the pinned Atelier AI client runtime"
+    else
+        python3 -B "$SCRIPT_DIR/scripts/setup_atelier_ai.py"
+    fi
 }
 handle_cloudflare_skills() { delegate setup-cloudflare-skills.sh; }
 handle_mattpocock_skills()  { delegate setup-mattpocock-skills.sh; }

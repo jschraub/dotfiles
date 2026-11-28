@@ -61,6 +61,34 @@ Bundled profiles (available only when installed or running):
 | OpenCode | Documented V2 defaults from [the keybind reference](https://opencode.ai/docs/cli/keybinds), checked November 25, 2026, plus `$XDG_CONFIG_HOME/opencode/cli.json`. Leader changes, alternatives, object bindings, and disabled keys are reflected. Session/environment/plugin overrides and unlisted command IDs are not inspected. |
 | Zen | Common browser defaults. Custom Zen shortcuts and extensions are not inspected. |
 | tmux | Documented defaults with Ctrl+B prefix. Hidden when not installed or detected running. Custom prefix, key tables, server sockets, and pane programs are not inspected. |
+| Zed | Default Linux keymap, including command palette, file/symbol navigation, editing and the keymap editor. Recognizes `zeditor` as well as `zed`. Alternative base keymaps, Vim/Helix mode and user `keymap.json` are not inspected. |
+| Files (Nautilus) | GNOME Files defaults for navigation, searching, selection, file operations and views. Verified against the installed GTK shortcuts resource; custom accelerators and extensions are not inspected. |
+| Thunar | Default file manager. Reference for navigation, tabs, split view, file operations and views, verified against the Thunar 4.20 action tables. Local accelerator overrides are not inspected. See [setup and migration](thunar.md). |
+| Fish | Default Emacs-mode command editing, completion and history help. Notes the repository's fzf history-picker integration. Vi/hybrid modes and local/plugin overrides are not inspected. |
+| fzf | Picker navigation and selection, plus separately labelled Fish shell-integration bindings. Multi-select shortcuts explicitly require `--multi`; invocation options and custom bindings are not inspected. |
+| less | Pager navigation, search and follow mode. Custom lesskey bindings and options are not inspected. |
+| btop | Built-in help, panels, filtering, sorting and process inspection. Vim-key mode and local settings are not inspected. |
+| Vim | Default modal editing and file operations. Rows identify Normal-mode requirements and preserve the distinction between lowercase and uppercase keys. vimrc and plugins are not inspected. |
+| nano | Classic default bindings for writing, search, selection, cutbuffer and undo. `nanorc` and `--modernbindings` are not inspected. |
+
+The additional profiles were checked on November 27, 2026 against:
+
+- Zed's [Linux keymap](https://github.com/zed-industries/zed/blob/main/assets/keymaps/default-linux.json)
+  and [keymap documentation](https://zed.dev/docs/key-bindings).
+- The installed Nautilus resource
+  `/org/gnome/nautilus/shortcuts-dialog.ui`, read using `gresource extract`
+  without launching the file manager.
+- Fish's [interactive-use reference](https://fishshell.com/docs/current/interactive.html)
+  and this checkout's `fish/.config/fish/config.fish`.
+- fzf's [manual](https://github.com/junegunn/fzf/blob/master/man/man1/fzf.1).
+- The installed `less(1)` manual, Vim `doc/quickref.txt`, and GNU nano manual.
+- btop's upstream
+  [built-in help table](https://github.com/aristocratos/btop/blob/main/src/btop_menu.cpp).
+
+These are curated references, not a claim to mirror every effective binding of
+an arbitrary installed release. Each profile includes its limitations in the
+panel. No new terminal hooks, services, app launches or configuration edits are
+needed to display them.
 
 OpenCode and tmux are terminal-tool references inside Ghostty's tab. **Detected
 tools** includes known foreground processes descended from the terminal process,

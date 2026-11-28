@@ -161,6 +161,68 @@ class ShortcutContextTest(unittest.TestCase):
         self.available.add('tool-launcher')
         self.assertIn('reference:custom-tool', [p['id'] for p in self.snapshot()['library']])
 
+    def test_new_bundled_profiles_have_bounded_rows_and_explicit_reference_limits(self):
+        catalog, warning = shortcuts.profiles(self.config)
+        self.assertEqual(warning, '')
+        for identifier in ('zed', 'thunar', 'nautilus', 'fish', 'fzf', 'less', 'btop', 'vim', 'nano'):
+            with self.subTest(profile=identifier):
+                profile = catalog[identifier]
+                self.assertGreater(len(profile['rows']), 5)
+                self.assertLessEqual(len(profile['rows']), 500)
+                self.assertIn('not inspected', profile['note'])
+                self.assertTrue(profile['executables'])
+                self.assertTrue(all(row['source'] == 'Documented defaults' for row in profile['rows']))
+
+    def test_zed_matches_linux_app_id_and_arch_zeditor_executable(self):
+        self.available.add('zeditor')
+        self.clients = [client('editor', 'dev.zed.Zed')]
+        data = self.snapshot(window_address='editor')
+        self.assertEqual(data['selected'], 'app:dev.zed.zed')
+        self.assertEqual(data['tabs'][1]['label'], 'Zed')
+        self.assertIn('reference:zed', [p['id'] for p in data['library']])
+        self.assertTrue(any(row['description'] == 'Open keymap editor' for row in data['tabs'][1]['rows']))
+
+    def test_nautilus_matches_files_window_without_using_title(self):
+        self.available.add('nautilus')
+        self.clients = [dict(client('files', 'org.gnome.Nautilus'), title='Private folder name')]
+        data = self.snapshot(window_address='files')
+        self.assertEqual(data['tabs'][1]['label'], 'Files')
+        self.assertTrue(any(row['key'] == 'Ctrl + L' for row in data['tabs'][1]['rows']))
+        self.assertNotIn('Private folder name', json.dumps(data))
+
+    def test_thunar_matches_wayland_app_id_and_is_hidden_when_not_installed(self):
+        self.assertNotIn('reference:thunar', [p['id'] for p in self.snapshot()['library']])
+        self.available.add('thunar')
+        self.clients = [client('files', 'thunar')]
+        data = self.snapshot(window_address='files')
+        self.assertEqual(data['tabs'][1]['label'], 'Thunar')
+        self.assertTrue(any(row['key'] == 'F3' for row in data['tabs'][1]['rows']))
+        self.assertIn('reference:thunar', [p['id'] for p in data['library']])
+
+    def test_installed_new_tools_stay_in_library_until_running(self):
+        tools = {'fish', 'fzf', 'less', 'btop', 'vim', 'nano'}
+        self.available.update(tools)
+        data = self.snapshot()
+        library_ids = {p['id'] for p in data['library']}
+        self.assertTrue(all('reference:' + tool in library_ids for tool in tools))
+        self.assertEqual(data['tabs'][1]['toolIds'], ['opencode'])
+
+    def test_new_terminal_tools_use_existing_foreground_detection_only(self):
+        for tool in ('fish', 'fzf', 'less', 'btop', 'vim', 'nano'):
+            with self.subTest(tool=tool), patch.object(shortcuts, 'terminal_processes', return_value={tool}):
+                data = shortcuts.snapshot([], config=self.config, run=self.run_command)
+                self.assertEqual(data['tabs'][1]['toolIds'], [tool])
+        self.assertTrue(all(c[0] in ('ghostty', 'hyprctl') for c in self.calls))
+
+    def test_reference_contexts_preserve_mode_case_and_shell_vs_picker_distinctions(self):
+        catalog, _ = shortcuts.profiles(self.config)
+        vim = catalog['vim']['rows']
+        self.assertTrue(any(r['key'] == 'gg / G' and r['context'] == 'Normal mode' for r in vim))
+        fzf = catalog['fzf']['rows']
+        self.assertTrue(any(r['key'] == 'Tab / Shift + Tab' and '--multi' in r['context'] for r in fzf))
+        shell_rows = [r for r in fzf if r['category'] == 'Shell integration']
+        self.assertTrue(all('Fish prompt' in r['context'] for r in shell_rows))
+
     def test_malformed_custom_profiles_do_not_replace_valid_defaults(self):
         custom = self.config / 'atelier/shortcuts.json'
         custom.parent.mkdir()

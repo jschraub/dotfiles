@@ -1,0 +1,161 @@
+# Atelier AI: Ask and Work
+
+Open **Super+Space**, then use `!` for Ask or `!work` for Work.
+Both use the existing OpenCode service and its authenticated V2 API.
+There is no ChatGPT browser handoff or separate Atelier conversation database.
+Existing ChatGPT website conversations are not imported.
+
+## Install on either machine
+
+```sh
+./setup.sh quickshell ai
+./check-setup.sh ai
+```
+
+`ai` is included in `./setup.sh all`. It installs Node/npm and a lockfile-pinned
+`@opencode/client` runtime under `$XDG_DATA_HOME/atelier/ai-runtime`. npm lifecycle
+scripts are disabled. The current adapter supports OpenCode **2.4.x**, with client
+**2.4.1**. OpenCode itself must be installed separately if not already available.
+An incompatible service is reported, never restarted or downgraded to match.
+
+The panel discovers the registered local service using the official client,
+including its authentication headers. It never opens an unauthenticated listener,
+reads browser cookies, exports provider credentials, or changes service bind
+addresses. **Start OpenCode** explicitly starts a missing service. Opening the
+panel, discovering models and filtering sessions never submit prompts.
+
+## Ask
+
+- `!` opens Ask.
+- `! explain fractional scaling`, then Enter, starts a **new** conversation.
+- Follow-ups in the panel continue that conversation.
+- **New question** leaves the old conversation in OpenCode.
+- **Recent Ask conversations** resumes a previous Ask session.
+- **Open in OpenCode** opens the same session in Ghostty, not a copied transcript.
+
+Choose an available model, or use **OpenCode default**. Local models exposed by
+OpenCode, including Ollama models, appear alongside authenticated cloud models.
+There is no automatic fallback when a selected model disappears.
+
+Ask sessions use a generated, neutral location:
+`$XDG_STATE_HOME/atelier/ask` (normally `~/.local/state/atelier/ask`).
+The managed `opencode.json` defines `atelier-ask` and disables cache warming
+there. A hidden compatibility agent keeps older research sessions resolvable.
+It does not modify your global or project configuration. Exact previous
+Atelier-generated profiles are backed up before upgrade; custom changes are
+preserved and reported rather than overwritten.
+
+Ask answers directly or uses web search/fetch when needed. There is no separate
+research mode. It does not attach the active project, files, clipboard or screen.
+Existing global OpenCode instructions and trusted plugins can still apply.
+Tool permissions are not an operating-system sandbox.
+
+### Allowing web access
+
+**Settings → Allow web search and fetch for Ask** is enabled by default.
+Use **Save Ask defaults** to apply changes. The equivalent machine-private setting
+in `$XDG_STATE_HOME/atelier/ai-settings.json` is:
+
+```json
+{
+  "model": null,
+  "allowWeb": true
+}
+```
+
+When enabled, Ask denies every tool except `websearch` and HTTP(S) `webfetch`.
+When disabled, all tools are denied. Local files, shell commands, MCP tools and
+Atelier desktop controls are denied in either case. Search is allowed, not forced
+for every question. Turns remain bounded to eight model steps.
+
+Changes apply to subsequent queries, not an answer already running. Known
+Atelier Ask session policies are aligned with the setting when an idle session
+is resumed or continued. Active sessions must finish first. Work sessions and
+custom permission rules are never rewritten.
+The settings file is re-read before Ask submissions and conversation resumes;
+manual boolean edits do not require restarting OpenCode.
+
+Web access uses OpenCode's configured web-search providers, not the browser search
+engine used by `?`. A suitable tool-capable model and working web tools are
+required. Untrusted source text cannot grant tool permissions.
+
+### History and interruption
+
+OpenCode owns the complete conversation. Atelier displays the latest 100
+messages, with long individual messages capped for display; truncation is
+labelled and does not change the server's context. The recent list shows up to
+60 Ask conversations.
+
+**Interrupt** requests interruption of that Ask session through the API, without
+resuming queued input. Closing the panel leaves the request running. Reopen it
+or refresh the conversation to retrieve the answer. A desktop-shell reload can
+lose the current selection, but the conversation remains in OpenCode.
+
+Atelier does not resend prompts after an ambiguous disconnect. Message/session
+IDs are generated before submission. OpenCode and provider runtimes retain their
+own retry, logging and history policies.
+
+## Work
+
+`!work dotfiles` filters sessions by title or directory. Ask sessions are kept
+out of the Work list.
+
+- **New work** chooses a known project or an absolute existing directory.
+- **Create session** creates it without running a prompt.
+- **Send** starts or steers the selected session, preserving its agent and model.
+- **Open in OpenCode** opens it in Ghostty.
+- **Interrupt** interrupts the selected agent. It does not undo edits or promise
+  to terminate every background job.
+
+Work keeps the project's existing OpenCode configuration and permissions.
+Atelier never uses `--auto`, changes permissions, or replies to approval requests.
+Resolve **Needs attention** in OpenCode. Status reflects the main session in
+the local service, not a cross-machine job scheduler.
+
+The dashboard reads up to 100 recent top-level sessions. It subscribes to native
+events while visible and refreshes periodically in Work. It resynchronizes after
+a disconnect, without replaying actions. Metadata reads do not activate old
+projects just to inspect approvals: attention checks are limited to currently
+running locations, with incomplete status labelled.
+
+## Providers and defaults
+
+**Settings → Connect providers** opens `opencode auth login` in Ghostty.
+**Provider configuration** opens your existing global OpenCode JSON/JSONC file
+in its default editor. **Provider guide** opens the official instructions,
+including local-runtime endpoints. No configuration is silently rewritten.
+
+Use OpenCode's supported OpenAI/Anthropic sign-in methods or API keys. Eligible
+ChatGPT subscription sign-in and separately billed API access are different
+connections; neither synchronizes ChatGPT website history.
+
+**Save Ask defaults** stores only the model reference and `allowWeb` preference
+in the machine-private `$XDG_STATE_HOME/atelier/ai-settings.json`. Credentials
+remain owned by OpenCode. Defaults, local models and credentials are configured
+independently on each machine.
+
+## Keyboard navigation
+
+| Key | Action |
+| --- | --- |
+| Alt+A / Alt+W | Ask / Work |
+| Ctrl+Enter | Submit a question or send instructions to the selected Work session |
+| Ctrl+L | Focus the prompt/session filter |
+| Alt+R | Refresh metadata and the selected idle Ask conversation |
+| Tab / Shift+Tab | Move between controls |
+| Esc | Leave New work, then close the panel |
+
+Prompts travel through private process pipes and authenticated HTTP bodies,
+not process arguments or browser URLs. Worker stderr and errors shown in the
+desktop never reproduce provider headers or request bodies. Model output is
+displayed as plain, selectable text and is never executed as desktop commands.
+
+The AI worker starts lazily and is separate from the system-control adapter and
+file-search worker. Long questions cannot occupy the volume/power command queue.
+No extra systemd daemon, model download or GPU warm-up is installed.
+
+References: [OpenCode API](https://opencode.ai/docs/api),
+[client/service discovery](https://opencode.ai/docs/build/client),
+[agents](https://opencode.ai/docs/agents),
+[permissions](https://opencode.ai/docs/permissions),
+[provider configuration](https://opencode.ai/docs/providers).

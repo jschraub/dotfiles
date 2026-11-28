@@ -9,9 +9,9 @@ and syntax, not primary desktop decoration.
 Run from this checkout as your normal user:
 
 ```sh
-HYPR_MACHINE=mini-mecha ./setup.sh hyprland quickshell ghostty fish nautilus zed opencode theme
+HYPR_MACHINE=mini-mecha ./setup.sh hyprland quickshell ghostty fish thunar zed opencode theme
 # Or ./setup.sh all — theme is included by default.
-./check-setup.sh --machine mini-mecha hyprland ghostty fish nautilus opencode theme
+./check-setup.sh --machine mini-mecha hyprland ghostty fish thunar opencode theme
 ```
 
 Use `oki-mecha` for the desktop profile. On an already provisioned machine,

@@ -8,6 +8,13 @@ ShellRoot {
     readonly property bool testing: Quickshell.env("ATELIER_TEST") === "1"
     property var state: ({})
     property var apps: []
+    property var searchProvider: ({ available: false, name: "", reason: "" })
+    property var calculation: ({ value: "", error: "" })
+    property int launcherRequest: 0
+    property var controlContext: ({ connections: [], proton: false })
+    property var commandController: controlActions
+    property var fileService: files
+    property var aiService: ai
     property var bindings: []
     property var bindingContext: ({ tabs: [], tools: [], selected: "desktop" })
     property int bindingRequest: 0
@@ -17,6 +24,8 @@ ShellRoot {
     property string panel: ""
     property string message: ""
     property bool networkBusy: false
+    property var bootOptions: ({})
+    property string powerPending: ""
     property var desktopServices: services.item
     // Clipboard payloads stay in its private service, never shell status/IPC.
     property var clipboardService: clipboard.item
@@ -48,13 +57,32 @@ ShellRoot {
             refreshBindings();
         }
         if (panel === "network") send("networks");
+        ai.visibility(panel === "ai");
+        if (panel === "ai") ai.prepare(ai.mode, "", "", false, null);
+        if (panel !== "launcher") files.hide();
+    }
+    function showAI(mode, draft, query, submit, model) {
+        chosenScreen = menuScreen;
+        panel = "ai"; message = "";
+        files.hide();
+        ai.prepare(mode || "ask", draft || "", query || "", !!submit, model);
     }
     function refreshBindings() {
         bindingContext = { tabs: [], tools: [], selected: "desktop" };
         bindingRequest++;
         send("bindings", { windowAddress: bindingWindowAddress, requestId: bindingRequest });
     }
-    function close() { panel = ""; message = ""; }
+    function advancedPower(choice) {
+        if (powerPending || !["firmware", "boot-menu"].includes(choice)) return;
+        if (!ready || !backend.running) {
+            message = "Reboot connection unavailable. Reopen Advanced options after the connection recovers.";
+            return;
+        }
+        powerPending = choice;
+        message = "";
+        send("power", { choice: choice });
+    }
+    function close() { panel = ""; message = ""; files.hide(); ai.visibility(false); }
     function receive(line) {
         try {
             const event = JSON.parse(line);
@@ -66,20 +94,34 @@ ShellRoot {
                     lastApplication = { address: state.window.address };
                 break;
             case "apps": apps = event.data; break;
+            case "search-provider": searchProvider = event.data; break;
+            case "control-context": controlContext = event.data; break;
+            case "calculation":
+                if (panel === "launcher" && event.data.requestId === launcherRequest) calculation = event.data;
+                break;
             case "bindings": bindings = event.data; break;
             case "binding-context":
                 if (event.data.requestId === bindingRequest) bindingContext = event.data;
                 break;
             case "networks": networks = event.data; break;
+            case "boot-options": bootOptions = event.data; break;
             case "notice": message = event.data; break;
             case "osd": if (root.panel !== "audio") osd.show(event.data.kind, event.data.percent, event.data.muted); break;
             case "result":
+                if (event.data.action === "command-control") {
+                    controlActions.backendResult(event.data);
+                    break;
+                }
+                if (event.data.action === "power" && event.data.choice === powerPending) {
+                    powerPending = "";
+                    if (event.data.ok && panel === "power") close();
+                }
                 if (["connect", "rescan", "wifi", "vpn"].includes(event.data.action)) networkBusy = false;
                 if (!event.data.ok) message = event.data.message;
                 else {
                     if (["connect", "rescan", "wifi", "vpn"].includes(event.data.action)) message = "";
                     if (event.data.action === "wifi") send("networks");
-                    if (event.data.action === "launch") close();
+                    if (panel === "launcher" && ["launch", "launch-action", "web-search", "copy-calculation"].includes(event.data.action)) close();
                 }
                 break;
             }
@@ -88,7 +130,7 @@ ShellRoot {
     IpcHandler {
         target: "shell"
         function toggle(name: string): void {
-            if (["launcher", "bindings", "audio", "audioDevices", "bluetooth", "media", "tray", "network", "calendar", "notifications", "power", "clipboard", "sharing"].includes(name)) root.open(name);
+            if (["launcher", "ai", "bindings", "audio", "audioDevices", "bluetooth", "media", "tray", "network", "calendar", "notifications", "power", "clipboard", "sharing"].includes(name)) root.open(name);
         }
         function showOsd(kind: string, percent: int, muted: bool): void { osd.show(kind, percent, muted); }
         function wallpaperReady(): bool {
@@ -123,12 +165,22 @@ ShellRoot {
             root.pending = [];
         }
         onExited: {
+            const pendingControl = controlActions.busy;
+            controlActions.reset();
             root.ready = false;
-            root.message = "System connection interrupted. Retrying…";
+            root.bootOptions = {};
+            root.message = root.powerPending
+                ? "Reboot connection interrupted; the result is unknown. Reopen Advanced options to check support. No reboot request will be retried."
+                : pendingControl ? "System connection interrupted; the action result is unknown. No action will be retried."
+                : "System connection interrupted. Retrying…";
+            root.powerPending = "";
             restartBackend.restart();
         }
     }
     Timer { id: restartBackend; interval: 2000; onTriggered: backend.running = true }
+    CommandControls { id: controlActions; shell: root }
+    FileService { id: files; onOpened: if (root.panel === "launcher") root.close() }
+    AIService { id: ai; shell: root }
     Variants {
         model: root.testing ? [] : Quickshell.screens
         Bar {

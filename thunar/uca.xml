@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<actions>
+  <action>
+    <icon>utilities-terminal</icon>
+    <name>Open Ghostty here</name>
+    <unique-id>atelier-ghostty</unique-id>
+    <command>ghostty --working-directory=%f</command>
+    <description>Open Ghostty in this local folder</description>
+    <patterns>*</patterns>
+    <directories/>
+  </action>
+  <action>
+    <icon>text-editor</icon>
+    <name>Open in Zed</name>
+    <unique-id>atelier-zed</unique-id>
+    <command>zeditor %F</command>
+    <description>Open selected local files or folders in Zed</description>
+    <patterns>*</patterns>
+    <directories/>
+    <text-files/>
+  </action>
+</actions>

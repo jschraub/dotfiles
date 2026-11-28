@@ -1,0 +1,15 @@
+{
+  "default-view": ["string", "ThunarDetailsView"],
+  "last-details-view-zoom-level": ["string", "THUNAR_ZOOM_LEVEL_38_PERCENT"],
+  "last-show-hidden": ["bool", "true"],
+  "last-sort-column": ["string", "THUNAR_COLUMN_NAME"],
+  "last-sort-order": ["string", "GTK_SORT_ASCENDING"],
+  "last-menubar-visible": ["bool", "false"],
+  "misc-small-toolbar-icons": ["bool", "true"],
+  "misc-always-show-tabs": ["bool", "true"],
+  "misc-folders-first": ["bool", "true"],
+  "misc-single-click": ["bool", "false"],
+  "misc-thumbnail-mode": ["string", "THUNAR_THUMBNAIL_MODE_ONLY_LOCAL"],
+  "misc-volume-management": ["bool", "false"],
+  "misc-use-csd": ["bool", "false"]
+}

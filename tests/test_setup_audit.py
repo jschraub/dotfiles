@@ -17,6 +17,15 @@ spec.loader.exec_module(module)
 
 
 class SetupAuditTest(unittest.TestCase):
+    def test_generated_python_bytecode_is_not_a_deployment_expectation(self):
+        self.target.symlink_to(self.source)
+        cache = self.source.parent / '__pycache__'
+        cache.mkdir()
+        (cache / 'config.cpython-314.pyc').write_bytes(b'generated')
+        self.audit.stow('fish')
+        self.assertEqual(self.audit.counts['DRIFT'], 0)
+        self.assertNotIn('__pycache__', self.output.getvalue())
+
     def test_theme_audit_detects_missing_browser_hook_without_runtime_writes(self):
         spec = importlib.util.spec_from_file_location('apply_theme_for_audit', ROOT / 'scripts/apply_theme.py')
         installer = importlib.util.module_from_spec(spec)

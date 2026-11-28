@@ -25,13 +25,14 @@ HELPERS = HOME / ".local/bin"
 PROBE = "http://nmcheck.gnome.org/check_network_status.txt"
 OUTPUT_LOCK = threading.Lock()
 NETWORK_LOCK = threading.Lock()
+POWER_LOCK = threading.Lock()
 REFRESH = threading.Event()
 REFRESH_SYSTEM = threading.Event()
 
 
-def command(args, *, data=None, timeout=5):
+def command(args, *, data=None, timeout=5, stdin=None):
     return subprocess.run(args, input=data, capture_output=True, text=True,
-                          timeout=timeout, check=True).stdout.rstrip("\n")
+                          timeout=timeout, check=True, stdin=stdin).stdout.rstrip("\n")
 
 
 def optional(args, default="", **kwargs):
@@ -203,7 +204,10 @@ def app_entries():
         result.append({"id": app.get_id(), "name": app.get_display_name(),
                        "description": app.get_description() or "",
                        "icon": icon.to_string() if icon else "application-x-executable",
-                       "keywords": " ".join(app.get_keywords() or []) if hasattr(app, "get_keywords") else ""})
+                       "keywords": " ".join(app.get_keywords() or []) if hasattr(app, "get_keywords") else "",
+                       "actions": [{"id": identifier, "name": app.get_action_name(identifier)}
+                                   for identifier in app.list_actions()]
+                                  if hasattr(app, "list_actions") else []})
     return sorted(result, key=lambda a: (a["name"].casefold(), a["id"]))
 
 
@@ -302,10 +306,111 @@ def connect_wifi(request):
             time.sleep(1)
 
 
+BOOT_ACTIONS = {
+    "firmware": ("CanRebootToFirmwareSetup", "--firmware-setup"),
+    "boot-menu": ("CanRebootToBootLoaderMenu", "--boot-loader-menu=60s"),
+}
+
+
+def boot_options():
+    """Capability queries only: never set EFI variables or request a reboot."""
+    result = {}
+    for choice, (method, _) in BOOT_ACTIONS.items():
+        try:
+            reply = json.loads(command(
+                ["busctl", "--system", "--timeout=2", "--json=short", "call", "org.freedesktop.login1",
+                 "/org/freedesktop/login1", "org.freedesktop.login1.Manager", method], timeout=3))
+            value = reply["data"][0]
+            reason = {"yes": "Next reboot only.",
+                      "challenge": "Authentication may be required.",
+                      "no": "This account is not authorized.",
+                      "na": "Not supported by this firmware or bootloader."}.get(value, "Unable to determine support.")
+        except (OSError, subprocess.SubprocessError, ValueError, KeyError, IndexError, TypeError):
+            value, reason = "unknown", "Unable to check support through logind."
+        result[choice] = {"available": value in ("yes", "challenge"), "status": value, "reason": reason}
+    return result
+
+
+def advanced_reboot(choice):
+    if choice not in BOOT_ACTIONS:
+        raise ValueError("Unknown advanced boot action")
+    if not POWER_LOCK.acquire(blocking=False):
+        raise ValueError("An advanced reboot request is already in progress.")
+    try:
+        capability = boot_options()[choice]
+        if not capability["available"]:
+            raise ValueError(capability["reason"])
+        try:
+            # Authorization belongs to the native polkit agent, not the
+            # backend's JSON request pipe or a terminal password prompt.
+            command(["systemctl", "reboot", BOOT_ACTIONS[choice][1]], timeout=60, stdin=subprocess.DEVNULL)
+        except (OSError, subprocess.SubprocessError):
+            raise ValueError("Reboot failed or authorization was cancelled. A one-shot boot request may already be set. "
+                             "No fallback restart was attempted.") from None
+    finally:
+        POWER_LOCK.release()
+
+
 def action(request):
     name = request.get("action")
     if name == "apps":
         emit("apps", app_entries())
+        from command_center import default_search
+        browser = default_search()
+        emit("search-provider", {key: browser[key] for key in ("available", "name", "reason")})
+        try:
+            active = {c["uuid"] for c in connections(True)}
+            proton = bool(shutil.which("protonvpn-app"))
+            saved = [{**c, "active": c["uuid"] in active} for c in connections()
+                     if c["type"] in ("802-11-wireless", "wifi")
+                     or (not proton and c["type"] in ("vpn", "wireguard"))]
+            emit("control-context", {"connections": saved, "proton": proton})
+        except (OSError, subprocess.SubprocessError):
+            emit("control-context", {"connections": [], "proton": False})
+    elif name == "command-control":
+        identifier = request.get("id")
+        if identifier == "wifi-toggle":
+            state = command(["nmcli", "radio", "wifi"])
+            if state not in ("enabled", "disabled"):
+                raise ValueError("Wi-Fi state is unavailable. Open Connectivity for details.")
+            action({"action": "wifi", "enabled": state == "disabled"})
+        elif identifier in ("reboot", "shutdown", "suspend"):
+            operation = {"reboot": "reboot", "shutdown": "poweroff", "suspend": "suspend"}[identifier]
+            try:
+                command(["systemctl", operation], timeout=30, stdin=subprocess.DEVNULL)
+            except (OSError, subprocess.SubprocessError):
+                raise ValueError("Power request failed, was cancelled, or its result is unknown. "
+                                 "No fallback or retry was attempted.") from None
+        elif identifier in ("connection-up", "connection-down"):
+            uuid = request.get("uuid")
+            if not isinstance(uuid, str) or not any(
+                    c["uuid"] == uuid and c["type"] in ("802-11-wireless", "wifi", "vpn", "wireguard")
+                    for c in connections()):
+                raise ValueError("Saved connection is no longer available. Open Connectivity.")
+            command(["nmcli", "--wait", "20", "connection",
+                     "up" if identifier == "connection-up" else "down", "uuid", uuid],
+                    timeout=25, stdin=subprocess.DEVNULL)
+        else:
+            from command_center import control_request
+            action(control_request(identifier, request.get("value")))
+    elif name == "calculate":
+        from command_center import calculate
+        try:
+            result = {"value": calculate(request.get("expression", "")), "error": ""}
+        except ValueError as error:
+            result = {"value": "", "error": str(error)}
+        emit("calculation", {**result, "requestId": request.get("requestId")})
+    elif name == "copy-calculation":
+        from command_center import calculate
+        value = calculate(request.get("expression", ""))
+        subprocess.run(["wl-copy"], input=value, text=True, timeout=3, check=True,
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    elif name == "web-search":
+        from command_center import search_web
+        search_web(request.get("query", ""), detached)
+    elif name == "launch-action":
+        from command_center import launch_desktop_action
+        launch_desktop_action(request.get("id", ""), request.get("desktopAction", ""))
     elif name == "bindings":
         from shortcut_context import snapshot
         desktop = keybindings()
@@ -316,6 +421,8 @@ def action(request):
         emit("binding-context", context)
     elif name == "networks":
         emit("networks", networks())
+    elif name == "boot-options":
+        emit("boot-options", boot_options())
     elif name == "launch":
         launch_app(str(request.get("id", "")))
     elif name == "workspace":
@@ -333,9 +440,15 @@ def action(request):
         command(["wpctl", "set-volume", "-l", "1", "@DEFAULT_AUDIO_SINK@",
                  f"{abs(delta)}%{'+' if delta > 0 else '-'}"])
     elif name == "mute":
-        command(["wpctl", "set-mute", "@DEFAULT_AUDIO_SINK@", "toggle"])
+        mode = request.get("mode", "toggle")
+        if mode not in ("on", "off", "toggle"):
+            raise ValueError("Choose mute, unmute or toggle.")
+        command(["wpctl", "set-mute", "@DEFAULT_AUDIO_SINK@", {"on": "1", "off": "0", "toggle": "toggle"}[mode]])
     elif name == "mic-mute":
-        command(["wpctl", "set-mute", "@DEFAULT_AUDIO_SOURCE@", "toggle"])
+        mode = request.get("mode", "toggle")
+        if mode not in ("on", "off", "toggle"):
+            raise ValueError("Choose mute, unmute or toggle.")
+        command(["wpctl", "set-mute", "@DEFAULT_AUDIO_SOURCE@", {"on": "1", "off": "0", "toggle": "toggle"}[mode]])
     elif name == "mic-volume":
         percent = max(0, min(100, float(request["percent"])))
         command(["wpctl", "set-volume", "-l", "1", "@DEFAULT_AUDIO_SOURCE@", f"{percent / 100:.3f}"])
@@ -368,9 +481,12 @@ def action(request):
         detached(targets[request["target"]])
     elif name == "power":
         targets = {"lock": [str(CONFIG / "hypr/scripts/lock.sh")],
-                   "reboot": ["systemctl", "reboot"], "shutdown": ["systemctl", "poweroff"]}
+                   "reboot": ["systemctl", "reboot"], "shutdown": ["systemctl", "poweroff"],
+                   "suspend": ["systemctl", "suspend"]}
         choice = request.get("choice")
-        if choice == "logout":
+        if choice in BOOT_ACTIONS:
+            advanced_reboot(choice)
+        elif choice == "logout":
             command([str(CONFIG / "hypr/scripts/lid-display.sh"), "--all-on"])
             if shutil.which("hyprshutdown"):
                 detached(["hyprshutdown"])
@@ -383,6 +499,9 @@ def action(request):
 
 
 def handle(request):
+    power_choice = {"choice": request.get("choice")} if request.get("action") == "power" else {}
+    if request.get("action") == "command-control":
+        power_choice["requestId"] = request.get("requestId")
     try:
         action(request)
         if request.get("action") in ("volume-step", "mute", "mic-mute"):
@@ -390,15 +509,17 @@ def handle(request):
             value = audio_state("@DEFAULT_AUDIO_SOURCE@" if mic else "@DEFAULT_AUDIO_SINK@")
             if value:
                 emit("osd", {"kind": "microphone" if mic else "volume", **value})
-        emit("result", {"action": request.get("action"), "ok": True})
+        emit("result", {"action": request.get("action"), "ok": True, **power_choice})
     except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError, ImportError) as error:
         # CalledProcessError's repr includes argv; don't expose request payloads.
         message = str(error) if isinstance(error, ValueError) else "Action failed. Check the service or use advanced settings."
-        emit("result", {"action": request.get("action"), "ok": False, "message": message})
+        emit("result", {"action": request.get("action"), "ok": False, "message": message, **power_choice})
     finally:
+        refresh = request.get("action") != "calculate"
         request.clear()  # including any password
-        REFRESH_SYSTEM.set()
-        REFRESH.set()
+        if refresh:
+            REFRESH_SYSTEM.set()
+            REFRESH.set()
 
 
 def watch_hyprland(stop):
@@ -440,7 +561,11 @@ def main():
                             raise ValueError()
                         # Preserve audio input order, including relative steps,
                         # absolute slider writes and mute; never race wpctl reads.
-                        target = audio_pool if request.get("action") in ("volume", "volume-step", "mute", "mic-mute", "mic-volume") else pool
+                        audio = request.get("action") in ("volume", "volume-step", "mute", "mic-mute", "mic-volume")
+                        if request.get("action") == "command-control":
+                            from command_center import AUDIO_CONTROLS
+                            audio = request.get("id") in AUDIO_CONTROLS
+                        target = audio_pool if audio else pool
                         target.submit(handle, request)
                     except (ValueError, TypeError):
                         emit("notice", "Invalid shell request")

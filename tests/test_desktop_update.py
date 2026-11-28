@@ -147,7 +147,7 @@ class DesktopUpdateTest(unittest.TestCase):
         self.seed_state().unlink()
         self.updater.apply(plan)
         commands = '\n'.join(' '.join(command) for command in self.updater.commands)
-        for forbidden in ('fisher', 'setup.sh', 'setup-nautilus.sh', '--activate-greeter', 'systemctl', 'kill', '-Syu'):
+        for forbidden in ('fisher', 'setup.sh', 'setup-thunar.sh', '--activate-greeter', 'systemctl', 'kill', '-Syu'):
             self.assertNotIn(forbidden, commands)
         self.assertIn('stow --restow --no-folding', commands)
         zed = next(command for command in self.updater.commands if 'scripts/setup_zed.py' in command)

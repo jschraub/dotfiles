@@ -83,8 +83,8 @@ casting. Removing them would remove features that Atelier still delegates.
 
 | Entry point | Behavior |
 | --- | --- |
-| Super+Space / Applications button | Desktop-entry launcher, icons, substring filtering, arrow-key navigation, Enter to launch; Gio handles Exec/DBus/Terminal semantics instead of evaluating labels as shell commands. |
-| Super+F1 / launcher footer | Desktop plus current-workspace application tabs, opening on the previously focused app. Ghostty configuration and detected workspace-local terminal-tool references. All installed searches available profiles for open or closed apps/tools; uninstalled tools are hidden. Source-labelled shortcuts, category/search filtering, Ctrl+Tab tab cycling, and Arrow/PageUp/PageDown scrolling. Reference only, never executes shortcuts. See [shortcut profiles and detection limits](hyprland-keybindings.md). |
+| Super+Space / Applications button | Unified command center for installed apps, desktop-entry app actions and Atelier controls. Enter acts; Alt+P opens the panel or reveals a file. Explicit `? query` web search, `= expression` calculator, `! question` / `!work` AI, and `@ filename` / `@. filename` home-file search. AI uses OpenCode for both Ask and Work. Arrow keys select, Alt+Right opens app/file actions, Esc returns/closes. No implicit web/AI requests or shell evaluation. See [command center](command-center.md) and [AI](ai.md). |
+| Super+F1 / command center → Keyboard shortcuts | Desktop plus current-workspace application tabs, opening on the previously focused app. Ghostty configuration and detected workspace-local terminal-tool references. All installed searches available profiles for open or closed apps/tools; uninstalled tools are hidden. Source-labelled shortcuts, category/search filtering, Ctrl+Tab tab cycling, and Arrow/PageUp/PageDown scrolling. Reference only, never executes shortcuts. See [shortcut profiles and detection limits](hyprland-keybindings.md). |
 | Super+V | Searchable RAM-only clipboard picker for text and PNGs, larger selected-image previews, explicit text-truncation details, keyboard selection, copy/delete, pause, clear and optional expiry. Copy never automatically pastes. Source-marked sensitive offers are skipped; unmarked secrets can still be remembered. See [clipboard privacy and limits](clipboard.md). |
 | Super+Ctrl+S / Connectivity → Screen sharing | Native AirPlay controls via optional Doubletake, with discovery, private pairing, encoder choices, status and Stop. Miracast/Chromecast delegate to owned Network Displays without forcing an AMD driver. See [casting setup and NVIDIA validation](casting.md). |
 | Workspace buttons | Selected: amber number, amber outline and raised background. Occupied but unselected: amber number only; empty: muted number. Occupancy uses the compositor's actual window count on that output, not merely a workspace record. Hover/keyboard-focus cues remain; hints show window counts. Compact padding keeps numbers centered and multi-digit labels expand instead of clipping. Bars follow output creation/removal. |
@@ -100,13 +100,60 @@ casting. Removing them would remove features that Atelier still delegates.
 | Battery | Capacity, charging state and critical color when a battery exists; hidden on desktops without batteries. |
 | Clock | Date/time and month calendar with navigation, selection and Today. Compact clock/network labels on narrower outputs. |
 | Notifications | Top-right toasts, notification center/history, actions, images, replacement IDs, expiration, transient notifications, clear/dismiss and DND. Bell is outlined with empty history, filled when history has notifications, and crossed out in DND. Right-click toggles DND; critical notifications bypass it. |
-| Super+Delete / power button | Lock receives initial keyboard focus. Arrow keys navigate the 2×2 grid; Tab cycles and Enter/Space activates. Green L/E/R/S shortcuts immediately run lock/logout/restart/shutdown and close the menu, with no confirmation step. Escape closes without acting. Lock still calls the shared Hyprlock wrapper; logout restores displays before ending the session. |
+| Super+Delete / power button | Lock receives initial keyboard focus. Arrow keys navigate the 2×2 grid; Tab cycles and Enter/Space activates. Green L/E/R/S shortcuts immediately run lock/logout/restart/shutdown and close the menu, with no confirmation step. A opens Advanced options for one-shot firmware setup or bootloader-menu reboots. Escape closes without acting. Lock still calls the shared Hyprlock wrapper; logout restores displays before ending the session. |
 
 Notification history is bounded to 100 entries and is in memory for the running
 shell. Active notifications survive QML reload through Quickshell's tracking;
 expired history and DND do not persist across a full shell restart. Inline reply,
 notification body HTML/hyperlinks and action icons are intentionally not
 advertised. Notification text is rendered as plain text.
+
+### Advanced boot options
+
+Press **Super+Delete**, then **A** for Advanced options:
+
+- **B: Reboot to UEFI / BIOS settings.** Uses `systemctl reboot --firmware-setup`.
+  For a USB installer or rescue drive, choose the firmware's Boot Override
+  option where available. This is firmware setup, not a universal direct
+  boot-device picker.
+- **M: Show bootloader menu once.** Uses
+  `systemctl reboot --boot-loader-menu=60s`. On the current Limine installation,
+  this shows its configured boot entries for one boot with a 60-second timeout.
+  It does not automatically discover arbitrary USB boot media.
+- **Esc:** return to the main power actions. Press **Esc** again to close the panel.
+
+The submenu focuses its first available boot card after capability checks.
+While checks are pending, or when neither action is available, Back receives
+focus instead. Escape navigates back one level and does not auto-repeat.
+Unsupported or
+unauthorized options stay disabled with an explanation. Opening it performs
+read-only logind capability queries and does not set any boot flags. Selecting
+an available action submits it immediately, without another confirmation.
+System policy can still require authentication through the native polkit agent.
+Capability is checked again before execution; requests are serialized and a
+pending request disables other power actions.
+
+The panel waits for the command result so authorization cancellation and
+inhibitor failures remain visible. It never adds sudo/polkit permissions,
+forces past inhibitors, falls back to a plain restart, or automatically retries
+a reboot after losing its connection. If a command fails after setting a
+one-shot flag, the next manual reboot can still honor that flag; failure does
+not prove the one-shot request was cleared.
+
+Neither action edits `/boot/limine.conf`, the permanent boot order, Secure Boot
+policy, or TPM settings. Normal boot behavior stays unchanged. Configuring
+Limine to boot CachyOS instantly is a separate explicit boot-configuration
+change; the one-shot menu works without making that change first.
+
+Tests never run real reboot requests:
+
+```sh
+python -B -m unittest discover -s tests -p test_advanced_power.py -v
+ATELIER_GUI_TESTS=1 python -B -m unittest discover -s tests -p test_atelier_power.py -v
+```
+
+Real firmware setup, one-shot menu display and the following normal boot must
+be verified manually on each machine when a reboot is convenient.
 
 ## What remains unchanged
 

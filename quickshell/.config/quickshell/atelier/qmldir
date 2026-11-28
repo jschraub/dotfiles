@@ -7,6 +7,10 @@ Bar 1.0 Bar.qml
 BarControls 1.0 BarControls.qml
 MenuWindow 1.0 MenuWindow.qml
 Launcher 1.0 Launcher.qml
+CommandControls 1.0 CommandControls.qml
+FileService 1.0 FileService.qml
+AIService 1.0 AIService.qml
+AIPanel 1.0 AIPanel.qml
 Bindings 1.0 Bindings.qml
 AudioPanel 1.0 AudioPanel.qml
 VolumeWheel 1.0 VolumeWheel.qml
