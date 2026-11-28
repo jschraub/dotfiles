@@ -6,6 +6,8 @@ browser. Super+F1 always opens Atelier; the Wofi fallback is retired.
 Use **Super+Arrow** to focus a neighboring window, and **Super+Shift+Arrow** to
 move the focused tiled window left, right, up, or down within the layout.
 
+Press **Super+\\** to open the AI Ask and Work panel directly.
+
 Press **Super+F1** on either machine to open a centered Atelier panel. Type to filter
 by shortcut or description (case-insensitive), scroll or use the arrow keys to
 browse, and press **Esc** to close. The panel is reference-only; it never runs a shortcut.

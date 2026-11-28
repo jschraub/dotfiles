@@ -19,6 +19,7 @@ class KeybindingsTest(unittest.TestCase):
         for key, modifiers, category in [
             ("F1", 64, "Help"), ("space", 64, "Applications"),
             ("space", 65, "Window management"), ("Q", 64, "Window management"),
+            ("backslash", 64, "Applications"),
             ("left", 64, "Focus & movement"), ("right", 65, "Focus & movement"),
             ("mouse:272", 64, "Focus & movement"), ("0", 65, "Workspaces"),
             ("S", 64, "Workspaces"), ("mouse_down", 64, "Workspaces"),
@@ -77,7 +78,13 @@ class KeybindingsTest(unittest.TestCase):
         '''
         result = subprocess.run(["lua", "-", str(config_dir)], input=lua,
                                 text=True, capture_output=True, check=True)
-        self.assertEqual(result.stdout.splitlines(), ["Show searchable Hyprland keybindings", "73"])
+        self.assertEqual(result.stdout.splitlines(), ["Show searchable Hyprland keybindings", "74"])
+
+    def test_ai_shortcut_opens_panel_without_submitting_a_prompt(self):
+        config = (ROOT / "hyprland-common/.config/hypr/common.lua").read_text()
+        self.assertIn(
+            'hl.bind(mainMod .. " + backslash", hl.dsp.exec_cmd("~/.local/bin/desktop-shell toggle ai"),',
+            config)
 
 
 if __name__ == "__main__":

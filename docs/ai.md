@@ -1,6 +1,7 @@
 # Atelier AI: Ask and Work
 
-Open **Super+Space**, then use `!` for Ask or `!work` for Work.
+Press **Super+\\** to open the AI panel directly.
+Or open **Super+Space**, then use `!` for Ask or `!work` for Work.
 Both use the existing OpenCode service and its authenticated V2 API.
 There is no ChatGPT browser handoff or separate Atelier conversation database.
 Existing ChatGPT website conversations are not imported.

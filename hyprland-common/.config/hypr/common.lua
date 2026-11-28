@@ -217,6 +217,7 @@ hl.bind(mainMod .. " + backspace", hl.dsp.exec_cmd(lidDisplay .. ' --all-on && s
 hl.bind(mainMod .. " + delete",    hl.dsp.exec_cmd("~/.local/bin/desktop-shell toggle power"), { description = "Open power menu (logout / reboot / shutdown)" })
 hl.bind(mainMod .. " + E",         hl.dsp.exec_cmd(fileManager), { description = "Open file manager (Thunar)" })
 hl.bind(mainMod .. " + V", hl.dsp.exec_cmd("~/.local/bin/desktop-shell toggle clipboard"), { description = "Open clipboard history picker" })
+hl.bind(mainMod .. " + backslash", hl.dsp.exec_cmd("~/.local/bin/desktop-shell toggle ai"), { description = "Open AI Ask and Work" })
 -- Every topbar panel also has a keyboard entry point; the bar itself never
 -- takes keyboard focus away from the active application.
 hl.bind(mainMod .. " + CTRL + A", hl.dsp.exec_cmd("~/.local/bin/desktop-shell toggle audio"), { description = "Open sound controls" })
