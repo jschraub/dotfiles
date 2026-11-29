@@ -65,36 +65,15 @@ PanelWindow {
         ActionButton {
             id: aiButton
             objectName: "ai-control"
-            text: "AI"
             Accessible.name: "AI Ask and Work"
             selected: shell.panel === "ai"
             hint: "Open AI Ask and Work. No prompt is submitted."
             onClicked: shell.open("ai", bar.screen)
-            contentItem: Item {
-                id: aiContent
-                readonly property rect captionInk: aiCaptionMetrics.tightBoundingRect
-                implicitWidth: 18 + 8 + captionInk.width
-                implicitHeight: Math.max(18, aiCaption.implicitHeight)
-                TextMetrics { id: aiCaptionMetrics; text: aiCaption.text; font: aiCaption.font }
-                CommandIcon {
-                    objectName: "ai-icon"
-                    name: "applications-science"
-                    width: 18; height: 18
-                    y: (parent.height - height) / 2
-                    color: aiButton.selected ? Theme.accent : aiButton.textColor
-                }
-                Label {
-                    id: aiCaption
-                    objectName: "ai-caption"
-                    text: aiButton.text
-                    x: 18 + 8 - aiContent.captionInk.x
-                    y: (parent.height - aiContent.captionInk.height) / 2 - baselineOffset - aiContent.captionInk.y
-                    width: Math.max(implicitWidth, aiContent.captionInk.width)
-                    height: implicitHeight
-                    verticalAlignment: Text.AlignTop
-                    color: aiButton.selected ? Theme.accent : aiButton.textColor
-                    Accessible.ignored: true
-                }
+            contentItem: CommandIcon {
+                objectName: "ai-icon"
+                name: "applications-science"
+                implicitWidth: 18; implicitHeight: 18
+                color: aiButton.selected ? Theme.accent : aiButton.textColor
             }
         }
         Rectangle { width: 1; height: 16; color: Theme.line }

@@ -30,7 +30,7 @@ The Applications button centers its grid icon and caption independently by
 visible glyph bounds, avoiding fallback-font baseline drift while retaining equal
 side padding. Hyprland window borders use the same 1px width as menu control
 outlines; active/inactive window colors are unchanged.
-The left side is **Applications → AI → separator → workspaces**. AI opens the
+The left side is **Applications → AI icon → separator → workspaces**. The icon-only AI button opens the
 Ask/Work panel on that bar's output. It never submits a prompt on open.
 Shared dropdowns, focus and empty-state conventions are documented in
 [UI consistency](ui-consistency.md).

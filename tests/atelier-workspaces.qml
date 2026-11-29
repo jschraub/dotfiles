@@ -49,13 +49,11 @@ ShellRoot {
             const ai = find(bar.contentItem, "ai-control");
             const aiIcon = find(ai.contentItem, "ai-icon");
             const aiCaption = find(ai.contentItem, "ai-caption");
-            metrics.font = aiCaption.font; metrics.text = aiCaption.text;
             const aiGeometry = { name: ai.Accessible.name, text: ai.text, selected: ai.selected,
-                caption: aiCaption.text, icon: aiIcon.name, iconReady: aiIcon.status === Image.Ready,
+                captionPresent: !!aiCaption, icon: aiIcon.name, iconReady: aiIcon.status === Image.Ready,
                 iconVisible: aiIcon.visible, height: ai.height,
                 iconCenter: aiIcon.mapToItem(ai, 0, aiIcon.height / 2).y,
-                captionCenter: aiCaption.mapToItem(ai, 0, 0).y + aiCaption.baselineOffset
-                    + metrics.tightBoundingRect.y + metrics.tightBoundingRect.height / 2,
+                iconCenterX: aiIcon.mapToItem(ai, aiIcon.width / 2, 0).x,
                 x: ai.mapToItem(bar.contentItem, 0, 0).x, width: ai.width,
                 applicationsRight: applications.mapToItem(bar.contentItem, applications.width, 0).x,
                 workspaceLeft: find(bar.contentItem, "workspace-1").mapToItem(bar.contentItem, 0, 0).x };
