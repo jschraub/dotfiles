@@ -26,8 +26,8 @@ cp "$BG_SRC" "$BOOT_DIR/limine-wallpaper.jpg"
 # Update limine.conf settings (top section only)
 info "Updating limine.conf..."
 
-# timeout: 3 seconds
-sed -i 's/^timeout:.*/timeout: 3/' "$LIMINE_CONF"
+# Boot the default immediately unless a one-shot menu was requested.
+sed -i 's/^timeout:.*/timeout: 0/' "$LIMINE_CONF"
 
 # default_entry: 2 selects first sub-entry inside expanded CachyOS directory
 # (entry 1 = CachyOS directory header, entry 2 = first kernel)
@@ -76,7 +76,7 @@ info "Done! Changes applied to $LIMINE_CONF"
 info "Backup saved as $LIMINE_CONF.bak"
 echo ""
 info "Summary:"
-echo "  - Timeout: 3 seconds"
+echo "  - Timeout: 0 seconds (boot immediately)"
 echo "  - Default entry: CachyOS/CachyOS (path-based, selects CachyOS subentry)"
 echo "  - Wallpaper: hobbit-tri-split.jpg"
 echo "  - Interface resolution: 3840x2160 (explicit, avoids bad auto-detect)"

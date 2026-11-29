@@ -308,7 +308,8 @@ def connect_wifi(request):
 
 BOOT_ACTIONS = {
     "firmware": ("CanRebootToFirmwareSetup", "--firmware-setup"),
-    "boot-menu": ("CanRebootToBootLoaderMenu", "--boot-loader-menu=60s"),
+    # A zero one-shot timeout shows the menu without a countdown.
+    "boot-menu": ("CanRebootToBootLoaderMenu", "--boot-loader-menu=0"),
 }
 
 

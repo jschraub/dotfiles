@@ -119,8 +119,8 @@ Press **Super+Delete**, then **A** for Advanced options:
   option where available. This is firmware setup, not a universal direct
   boot-device picker.
 - **M: Show bootloader menu once.** Uses
-  `systemctl reboot --boot-loader-menu=60s`. On the current Limine installation,
-  this shows its configured boot entries for one boot with a 60-second timeout.
+  `systemctl reboot --boot-loader-menu=0`. Limine shows its configured boot
+  entries for one boot and waits for you to select one.
   It does not automatically discover arbitrary USB boot media.
 - **Esc:** return to the main power actions. Press **Esc** again to close the panel.
 
@@ -142,10 +142,10 @@ a reboot after losing its connection. If a command fails after setting a
 one-shot flag, the next manual reboot can still honor that flag; failure does
 not prove the one-shot request was cleared.
 
-Neither action edits `/boot/limine.conf`, the permanent boot order, Secure Boot
-policy, or TPM settings. Normal boot behavior stays unchanged. Configuring
-Limine to boot CachyOS instantly is a separate explicit boot-configuration
-change; the one-shot menu works without making that change first.
+For instant normal boots, `update-limine.sh` sets `timeout: 0` in
+`/boot/limine.conf`. To apply just the timeout on an existing installation,
+open `sudoedit /boot/limine.conf` and set `timeout: 0` above the first menu
+entry. The **M** action overrides that setting for the next boot only.
 
 Tests never run real reboot requests:
 
