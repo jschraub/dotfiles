@@ -126,7 +126,11 @@ ColumnLayout {
                     onClicked: root.service.send("connect", { target: modelData.target })
                 }
             }
-            Label { visible: !root.service || root.service.devices.length === 0; text: "No AirPlay receivers listed yet"; color: Theme.muted; font.pixelSize: 12 }
+            EmptyState {
+                Layout.fillWidth: true; visible: !root.service || root.service.devices.length === 0
+                title: !root.service ? "Screen sharing unavailable" : root.service.busy ? "Finding receivers…" : "No AirPlay receivers listed yet"
+                detail: !root.service ? "Sharing is disabled in this preview." : "Select Find AirPlay devices to discover receivers. Nothing pairs or connects automatically."
+            }
         }
     }
     Repeater {

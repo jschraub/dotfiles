@@ -99,7 +99,7 @@ ColumnLayout {
             Keys.onUpPressed: root.focusRow(index - 1)
             background: Rectangle {
                 radius: 8; color: row.index === list.currentIndex ? Theme.raised : "transparent"
-                border.width: row.visualFocus ? 2 : row.index === list.currentIndex ? 1 : 0
+                border.width: row.visualFocus || row.index === list.currentIndex ? 1 : 0
                 border.color: Theme.accent
             }
             contentItem: RowLayout {
@@ -145,16 +145,16 @@ ColumnLayout {
                 }
             }
         }
-        Label {
+        EmptyState {
             anchors.centerIn: parent
+            width: parent.width
             visible: list.count === 0
-            horizontalAlignment: Text.AlignHCenter
-            text: !root.service ? "Clipboard history is unavailable in this preview"
+            title: !root.service ? "Clipboard history is unavailable in this preview"
                 : !root.service.ready ? "Clipboard capture is unavailable"
                 : search.text ? "No matching clipboard items"
                 : root.service.paused ? "History is paused\nPreviously copied items stay available"
                 : "Nothing remembered yet\nCopy some text or a PNG image"
-            color: Theme.muted; font.pixelSize: 12
+            detail: search.text ? "Try a different search. No clipboard item is copied by searching." : "Clipboard contents stay in the private history service."
         }
     }
     Rectangle { Layout.fillWidth: true; height: 1; color: Theme.line }
@@ -164,14 +164,13 @@ ColumnLayout {
         contentWidth: availableWidth
         clip: true
         Controls.ScrollBar.vertical: ScrollHandle {}
-        Controls.TextArea {
+        TextEditor {
             activeFocusOnTab: true
             Accessible.name: "Clipboard text preview"
             text: root.selected && root.selected.kind === "text" ? root.selected.text : ""
             readOnly: true; selectByMouse: true; wrapMode: TextEdit.WrapAnywhere
             textFormat: TextEdit.PlainText
             color: Theme.text; font.family: Theme.mono; font.pixelSize: 12
-            background: Rectangle { radius: 6; color: Theme.background }
         }
     }
     Rectangle {

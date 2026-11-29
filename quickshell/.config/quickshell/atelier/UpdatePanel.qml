@@ -103,10 +103,7 @@ ColumnLayout {
                     Layout.fillWidth: true
                     Label { text: componentRow.modelData.id; Layout.fillWidth: true }
                     Label { text: componentRow.modelData.mode === "preserve" ? "Preserve selection" : componentRow.modelData.required ? "Required" : "Not selected"; color: Theme.muted; font.pixelSize: 12 }
-                    Label {
-                        text: componentRow.modelData.state === "NOT_APPLICABLE" ? "Not applicable" : componentRow.modelData.state
-                        color: componentRow.modelData.state === "OK" ? Theme.good : componentRow.modelData.state === "DRIFT" ? Theme.dangerText : Theme.muted
-                    }
+                    StatusBadge { statusCode: componentRow.modelData.state }
                 }
             }
             Label {

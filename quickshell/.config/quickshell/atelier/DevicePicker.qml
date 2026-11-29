@@ -6,6 +6,8 @@ Controls.ScrollView {
     id: root
     required property var devices
     required property var current
+    property bool available: true
+    property string emptyTitle: "No devices available"
     signal picked(var device)
     implicitHeight: Math.min(150, column.implicitHeight)
     contentWidth: availableWidth
@@ -34,6 +36,10 @@ Controls.ScrollView {
             Keys.onUpPressed: if (options.itemAt(index - 1)) options.itemAt(index - 1).forceActiveFocus(Qt.TabFocusReason)
         }
     }
-    Label { visible: root.devices.length === 0; text: "No devices available"; color: Theme.muted; font.pixelSize: 12 }
+    EmptyState {
+        Layout.fillWidth: true; visible: root.devices.length === 0
+        title: root.available ? root.emptyTitle : "Audio service unavailable"
+        detail: root.available ? "Connect a device or inspect routing in Advanced." : "Open Desktop health to inspect audio services."
+    }
     }
 }

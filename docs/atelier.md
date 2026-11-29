@@ -30,6 +30,10 @@ The Applications button centers its grid icon and caption independently by
 visible glyph bounds, avoiding fallback-font baseline drift while retaining equal
 side padding. Hyprland window borders use the same 1px width as menu control
 outlines; active/inactive window colors are unchanged.
+The left side is **Applications → AI → separator → workspaces**. AI opens the
+Ask/Work panel on that bar's output. It never submits a prompt on open.
+Shared dropdowns, focus and empty-state conventions are documented in
+[UI consistency](ui-consistency.md).
 
 ## Install and start
 
@@ -86,6 +90,8 @@ casting. Removing them would remove features that Atelier still delegates.
 | Entry point | Behavior |
 | --- | --- |
 | Super+Space / Applications button | Unified command center for installed apps, desktop-entry app actions and Atelier controls. Enter acts; Alt+P opens the panel or reveals a file. Explicit `? query` web search, `= expression` calculator, `! question` / `!work` AI, and `@ filename` / `@. filename` home-file search. AI uses OpenCode for both Ask and Work. Arrow keys select, Alt+Right opens app/file actions, Esc returns/closes. No implicit web/AI requests or shell evaluation. See [command center](command-center.md) and [AI](ai.md). |
+| AI button, immediately after Applications | Opens AI Ask and Work on the clicked output. No prompt submission or inference on open. |
+| Command center → Desktop health | Current read-only setup, service, compositor and free-space checks. Timestamped snapshots, explicit unknown/stale states, and navigation without repairs. See [health](health.md). |
 | Super+F1 / command center → Keyboard shortcuts | Desktop plus current-workspace application tabs, opening on the previously focused app. Ghostty configuration and detected workspace-local terminal-tool references. All installed searches available profiles for open or closed apps/tools; uninstalled tools are hidden. Source-labelled shortcuts, category/search filtering, Ctrl+Tab tab cycling, and Arrow/PageUp/PageDown scrolling. Reference only, never executes shortcuts. See [shortcut profiles and detection limits](hyprland-keybindings.md). |
 | Super+V | Searchable RAM-only clipboard picker for text and PNGs, larger selected-image previews, explicit text-truncation details, keyboard selection, copy/delete, pause, clear and optional expiry. Copy never automatically pastes. Source-marked sensitive offers are skipped; unmarked secrets can still be remembered. See [clipboard privacy and limits](clipboard.md). |
 | Super+Ctrl+S / Connectivity → Screen sharing | Native AirPlay controls via optional Doubletake, with discovery, private pairing, encoder choices, status and Stop. Miracast/Chromecast delegate to owned Network Displays without forcing an AMD driver. See [casting setup and NVIDIA validation](casting.md). |

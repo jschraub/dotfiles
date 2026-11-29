@@ -25,6 +25,10 @@ ColumnLayout {
             Keys.onDownPressed: Focus.row(list, index + 1)
             Keys.onUpPressed: Focus.row(list, index - 1)
         }
-        Label { anchors.centerIn: parent; text: root.service ? "You're all caught up" : "Preview\nNotifications are disabled"; horizontalAlignment: Text.AlignHCenter; color: Theme.muted; visible: list.count === 0; font.pixelSize: 12 }
+        EmptyState {
+            anchors.centerIn: parent; width: parent.width; visible: list.count === 0
+            title: root.service ? "No notifications" : "Notifications unavailable"
+            detail: root.service ? "New notifications will appear here." : "Notification handling is disabled in this preview."
+        }
     }
 }

@@ -18,8 +18,13 @@ ColumnLayout {
             ActionButton { required property var modelData; text: modelData.identity; selected: modelData === root.player; onClicked: root.player = modelData }
         }
     }
-    Label { Layout.fillWidth: true; text: root.player ? root.player.trackTitle || "Unknown track" : "No media players available"; font.pixelSize: 19; wrapMode: Text.WordWrap }
-    Label { Layout.fillWidth: true; text: root.player ? root.player.trackArtist || root.player.identity : "Start music or video in an MPRIS-compatible app."; color: Theme.muted; wrapMode: Text.WordWrap }
+    EmptyState {
+        Layout.fillWidth: true; visible: !root.player
+        title: root.service ? "No media players available" : "Media service unavailable"
+        detail: root.service ? "Start music or video in an MPRIS-compatible app." : "Native desktop services are disabled in this preview."
+    }
+    Label { Layout.fillWidth: true; visible: !!root.player; text: root.player ? root.player.trackTitle || "Unknown track" : ""; font.pixelSize: 19; wrapMode: Text.WordWrap }
+    Label { Layout.fillWidth: true; visible: !!root.player; text: root.player ? root.player.trackArtist || root.player.identity : ""; color: Theme.muted; wrapMode: Text.WordWrap }
     Label { Layout.fillWidth: true; visible: !!root.player && !!root.player.trackAlbum; text: root.player ? root.player.trackAlbum : ""; color: Theme.muted; font.pixelSize: 12 }
     Item { Layout.fillHeight: true }
     RowLayout {

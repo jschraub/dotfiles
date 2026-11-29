@@ -99,6 +99,13 @@ Coverage includes:
   with a fake `hl` API, and a recording rendered helper. Review/cancel/apply,
   last-display protection, hotplug and disconnect safety are covered. No real
   modeset, docking or lid/power-policy change is run.
+- Desktop health uses fake setup/service/compositor/disk queries and a rendered
+  recording helper. Required-package drift, unknown checks, stale snapshots,
+  failed refresh, invalid replies and reconnect never become claimed health or
+  automatic repairs.
+- Shared controls at 1×, 1.5× and 2× cover keyboard versus mouse focus,
+  dropdown selection without execution, Escape without closing the panel,
+  popup-aware Tab traversal and accessible empty-state descriptions.
 
 Native PanelWindow tests need a Wayland compositor. They are not silently
 substituted with an offscreen window. Run existing opt-in checks locally:
@@ -112,8 +119,10 @@ ATELIER_GUI_TESTS=1 python -B -m unittest discover -s tests -p test_accessibilit
 
 These use temporary fixture panels, not real power actions.
 
-The existing native all-panels smoke test also opens the update panel without
-checking or deploying:
+The existing native all-panels smoke test also opens update, display and health
+panels without fetching, deploying or changing outputs. Health runs its read-only
+checks. The native workspace/bar fixture also verifies the AI button sits after
+Applications and opens the AI panel on that bar's output without submitting:
 
 ```sh
 ATELIER_GUI_TESTS=1 python -B -m unittest discover -s tests -p test_atelier_gui.py -k test_all_panels_load -v

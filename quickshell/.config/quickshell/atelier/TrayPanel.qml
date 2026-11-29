@@ -56,7 +56,11 @@ ColumnLayout {
             }
             ActionButton { objectName: "tray-menu-" + modelData.id; text: "⋯"; Accessible.name: "Menu for " + (modelData.title || modelData.id); visible: modelData.hasMenu; hint: "Application menu"; onClicked: root.currentMenu = modelData.menu }
         }
-        Label { anchors.centerIn: parent; visible: list.count === 0; text: "No tray applications"; color: Theme.muted }
+        EmptyState {
+            anchors.centerIn: parent; width: parent.width; visible: list.count === 0
+            title: root.service ? "No tray applications" : "System tray unavailable"
+            detail: root.service ? "Applications with tray controls will appear here." : "Native desktop services are disabled in this preview."
+        }
     }
     ListView {
         id: entries; Layout.fillWidth: true; Layout.fillHeight: true
@@ -78,6 +82,11 @@ ColumnLayout {
                     else { modelData.triggered(); shell.close(); }
                 }
             }
+        }
+        EmptyState {
+            anchors.centerIn: parent; width: parent.width; visible: entries.count === 0
+            title: "No menu entries"
+            detail: "Go Back to choose another tray application."
         }
     }
 }

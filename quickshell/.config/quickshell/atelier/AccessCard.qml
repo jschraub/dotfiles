@@ -114,6 +114,8 @@ ColumnLayout {
     SearchField {
         id: secret
         objectName: "access-response"
+        // Keep the approved login/lock presentation independent of desktop inputs.
+        keyboardOnlyFocus: false
         Layout.fillWidth: true
         visible: !root.login || !root.controller.selectionSupported || root.controller.method === "password"
         enabled: root.controller.responseRequired && !root.preview

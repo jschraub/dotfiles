@@ -16,8 +16,8 @@ PanelWindow {
     WlrLayershell.layer: WlrLayer.Overlay
     WlrLayershell.keyboardFocus: visible ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
     color: "transparent"
-    property bool centered: ["launcher", "ai", "updates", "displays", "bindings", "power", "clipboard"].includes(shell.panel)
-    property real preferredWidth: shell.panel === "bindings" ? 940 : shell.panel === "ai" ? 820 : ["updates", "displays"].includes(shell.panel) ? 740 : ["launcher", "clipboard"].includes(shell.panel) ? 680 : shell.panel === "sharing" ? 620 : shell.panel === "battery" ? 560 : shell.panel === "power" ? 460 : 420
+    property bool centered: ["launcher", "ai", "updates", "health", "displays", "bindings", "power", "clipboard"].includes(shell.panel)
+    property real preferredWidth: shell.panel === "bindings" ? 940 : shell.panel === "ai" ? 820 : ["updates", "health", "displays"].includes(shell.panel) ? 740 : ["launcher", "clipboard"].includes(shell.panel) ? 680 : shell.panel === "sharing" ? 620 : shell.panel === "battery" ? 560 : shell.panel === "power" ? 460 : 420
     property real preferredHeight: ({ bindings: 700, launcher: 640, ai: 760, updates: 720, audio: 270, network: 650,
                                       calendar: 430, power: 340, notifications: 570, audioDevices: 570,
                                       bluetooth: 570, media: 430, tray: 470, clipboard: 620, sharing: 760 })[shell.panel] || 300
@@ -36,7 +36,7 @@ PanelWindow {
         id: card
         objectName: "menu-card"
         Accessible.role: Accessible.Pane
-        Accessible.name: ({ launcher: "Command center", ai: "AI Ask and Work", updates: "Desktop updates", bindings: "Keyboard shortcuts", audio: "Sound", audioDevices: "Audio devices",
+         Accessible.name: ({ launcher: "Command center", ai: "AI Ask and Work", updates: "Desktop updates", health: "Desktop health", bindings: "Keyboard shortcuts", audio: "Sound", audioDevices: "Audio devices",
             bluetooth: "Bluetooth", media: "Media", tray: "System tray", network: "Connectivity", calendar: "Calendar",
               power: "Session and power", battery: "Battery and charging", displays: "Docking and displays", notifications: "Notifications", clipboard: "Clipboard", sharing: "Screen sharing" })[shell.panel] || "Atelier"
         width: Math.min(window.preferredWidth, window.width - 32)
@@ -79,7 +79,8 @@ PanelWindow {
                         switch (shell.panel) {
                          case "launcher": return launcher;
                           case "ai": return ai;
-                           case "updates": return updates;
+                            case "updates": return updates;
+                            case "health": return health;
                           case "battery": return battery;
                           case "displays": return displays;
                         case "bindings": return bindings;
@@ -110,17 +111,18 @@ PanelWindow {
         }
     }
     Shortcut {
-        sequence: "Escape"; enabled: window.visible; autoRepeat: false
+        sequence: "Escape"; enabled: window.visible && !Focus.popupOpen(contents.item); autoRepeat: false
         onActivated: {
             if (contents.item && typeof contents.item.dismiss === "function" && contents.item.dismiss()) return;
             shell.close();
         }
     }
-    Shortcut { sequence: "Tab"; enabled: window.visible; onActivated: window.focusNext(true) }
-    Shortcut { sequence: "Shift+Tab"; enabled: window.visible; onActivated: window.focusNext(false) }
+    Shortcut { sequence: "Tab"; enabled: window.visible && !Focus.popupOpen(contents.item); onActivated: window.focusNext(true) }
+    Shortcut { sequence: "Shift+Tab"; enabled: window.visible && !Focus.popupOpen(contents.item); onActivated: window.focusNext(false) }
     Component { id: launcher; Launcher { shell: window.shell } }
     Component { id: ai; AIPanel { shell: window.shell } }
     Component { id: updates; UpdatePanel { shell: window.shell } }
+    Component { id: health; HealthPanel { shell: window.shell } }
     Component { id: battery; BatteryPanel { shell: window.shell } }
     Component { id: displays; DisplayPanel { shell: window.shell } }
     Component { id: bindings; Bindings { shell: window.shell } }

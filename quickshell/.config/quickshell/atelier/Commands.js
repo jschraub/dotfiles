@@ -3,6 +3,7 @@
 const panels = [
     { id: "ai", name: "AI Ask and Work", description: "Quick questions and OpenCode work sessions", keywords: "agents models providers chatgpt claude local opencode", icon: "applications-science" },
     { id: "updates", name: "Desktop updates", description: "Cached status, explicit checks and reviewed updates", keywords: "update upgrade deployment revision version packages", icon: "software-update-available" },
+    { id: "health", name: "Desktop health", description: "Read-only setup, service and session diagnostics", keywords: "health diagnostics status failed services portal pipewire disk setup drift", icon: "preferences-system" },
     { id: "battery", name: "Battery and charging", description: "Battery health, charge limits and power profiles", keywords: "laptop battery charging charge limit power saver balanced performance energy", icon: "battery" },
     { id: "displays", name: "Docking and displays", description: "Connected outputs, lid state and reviewed session layout", keywords: "monitor screen resolution refresh scale docking laptop external extend", icon: "video-display" },
     { id: "network", name: "Wi-Fi and network", description: "Connections, Wi-Fi, VPN and connectivity", keywords: "wifi wireless internet vpn", icon: "network-wireless" },

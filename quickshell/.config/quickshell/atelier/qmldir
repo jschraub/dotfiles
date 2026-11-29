@@ -22,6 +22,10 @@ BatteryPanel 1.0 BatteryPanel.qml
 PinService 1.0 PinService.qml
 DisplayService 1.0 DisplayService.qml
 DisplayPanel 1.0 DisplayPanel.qml
+HealthService 1.0 HealthService.qml
+HealthPanel 1.0 HealthPanel.qml
+StatusBadge 1.0 StatusBadge.qml
+EmptyState 1.0 EmptyState.qml
 Bindings 1.0 Bindings.qml
 AudioPanel 1.0 AudioPanel.qml
 VolumeWheel 1.0 VolumeWheel.qml

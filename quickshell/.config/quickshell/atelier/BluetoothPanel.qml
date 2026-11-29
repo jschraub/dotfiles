@@ -42,7 +42,7 @@ ColumnLayout {
     RowLayout {
         Layout.fillWidth: true
         Label { text: "Bluetooth"; font.pixelSize: 22; font.weight: Font.DemiBold; Layout.fillWidth: true }
-        ActionButton { text: root.adapter && root.adapter.enabled ? "On" : "Off"; Accessible.name: "Bluetooth"; accessibleToggle: true; selected: !!root.adapter && root.adapter.enabled; enabled: !!root.adapter; onClicked: root.adapter.enabled = !root.adapter.enabled }
+        ActionButton { text: !root.adapter ? "Unavailable" : root.adapter.enabled ? "On" : "Off"; Accessible.name: "Bluetooth"; accessibleToggle: true; selected: !!root.adapter && root.adapter.enabled; enabled: !!root.adapter; onClicked: root.adapter.enabled = !root.adapter.enabled }
     }
     RowLayout {
         Repeater {
@@ -101,7 +101,12 @@ ColumnLayout {
                 }
             }
         }
-        Label { anchors.centerIn: parent; visible: list.count === 0; text: root.adapter && !root.adapter.enabled ? "Bluetooth is off" : "No devices\nTry Scan"; horizontalAlignment: Text.AlignHCenter; color: Theme.muted }
+        EmptyState {
+            anchors.centerIn: parent; width: parent.width; visible: list.count === 0
+            title: !root.service ? "Bluetooth service unavailable" : !root.adapter ? "No Bluetooth adapter" : !root.adapter.enabled ? "Bluetooth is off" : "No devices listed"
+            detail: !root.service || !root.adapter ? "Open Desktop health to inspect available services."
+                : !root.adapter.enabled ? "Turn Bluetooth on when ready." : "Select Scan to look for devices. Pairing stays in Advanced."
+        }
     }
     Label { Layout.fillWidth: true; wrapMode: Text.WordWrap; font.pixelSize: 11; color: Theme.muted; text: "Known devices connect here. Pairing/PIN confirmation stays in Blueman; devices are never automatically trusted or paired." }
     ActionButton { text: "‹  Connectivity"; onClicked: shell.open("network") }

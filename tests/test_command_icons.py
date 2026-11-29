@@ -29,5 +29,5 @@ class CommandIconsTest(unittest.TestCase):
                     capture_output=True, text=True, timeout=15)
                 output = reply.stdout + reply.stderr
                 self.assertEqual(reply.returncode, 0, output)
-                self.assertIn("COMMAND_ICONS_OK 25", output)
+                self.assertIn("COMMAND_ICONS_OK 26", output)
                 self.assertNotIn("COMMAND_ICONS_FAILED", output)

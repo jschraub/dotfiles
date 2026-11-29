@@ -32,7 +32,7 @@ ColumnLayout {
         Label { text: "Connectivity"; font.pixelSize: 22; font.weight: Font.DemiBold; Layout.fillWidth: true }
         ActionButton {
             objectName: "wifi-toggle"
-            text: root.net && root.net.wifi ? "Wi-Fi on" : "Wi-Fi off"
+            text: !root.net ? "Wi-Fi unavailable" : root.net.wifi ? "Wi-Fi on" : "Wi-Fi off"
             selected: !!root.net && root.net.wifi
             accessibleToggle: true
             Accessible.name: "Wi-Fi"
@@ -71,7 +71,7 @@ ColumnLayout {
             Keys.onEnterPressed: event => { if (!event.isAutoRepeat) root.connect(modelData); }
             background: Rectangle {
                 radius: 8; color: row.hovered || row.visualFocus || row.modelData.connected ? Theme.raised : "transparent"
-                border.width: row.visualFocus ? 2 : 0; border.color: Theme.accent
+                border.width: row.visualFocus ? 1 : 0; border.color: Theme.accent
             }
             contentItem: RowLayout {
                 spacing: 12
@@ -84,7 +84,12 @@ ColumnLayout {
                 Label { text: row.modelData.signal + "%"; color: Theme.muted; font.pixelSize: 12; Layout.rightMargin: 10 }
             }
         }
-        Label { anchors.centerIn: parent; visible: list.count === 0; text: root.net && !root.net.wifi ? "Wi-Fi is turned off" : "No cached networks\nTry Rescan"; horizontalAlignment: Text.AlignHCenter; color: Theme.muted; font.pixelSize: 12 }
+        EmptyState {
+            anchors.centerIn: parent; width: parent.width; visible: list.count === 0
+            title: !root.net ? "NetworkManager unavailable" : !root.net.wifi ? "Wi-Fi is turned off" : "No cached networks"
+            detail: !root.net ? "Open Desktop health to inspect the session." : !root.net.wifi
+                ? "Turn Wi-Fi on when ready to connect." : "Select Rescan to look for networks. Nothing connects automatically."
+        }
     }
     ColumnLayout {
         visible: root.target !== null

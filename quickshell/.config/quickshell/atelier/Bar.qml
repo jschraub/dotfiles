@@ -62,6 +62,14 @@ PanelWindow {
                 }
             }
         }
+        ActionButton {
+            objectName: "ai-control"
+            text: "AI"
+            Accessible.name: "AI Ask and Work"
+            selected: shell.panel === "ai"
+            hint: "Open AI Ask and Work. No prompt is submitted."
+            onClicked: shell.open("ai", bar.screen)
+        }
         Rectangle { width: 1; height: 16; color: Theme.line }
         Row {
             spacing: 3

@@ -2,6 +2,12 @@
 .import QtQuick 2.15 as Quick
 
 // Only inspect the active panel, never the desktop or authentication windows.
+function popupOpen(item) {
+    if (!item || !item.visible) return false;
+    if (item.popup && item.popup.visible) return true;
+    return Array.from(item.children || []).some(popupOpen);
+}
+
 function controls(item) {
     if (!item || !item.visible || !item.enabled) return [];
     let result = [];

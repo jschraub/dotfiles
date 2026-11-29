@@ -81,3 +81,20 @@ sessions directly. Retention is configurable and defaults to keep forever.
 Cleanup is explicit, scoped to loaded old Ask conversations, and never runs on
 open, refresh or preference save. Core, rendered-UI and isolated real-API tests
 cover the safety boundaries. See [ai.md](ai.md#managing-ask-history).
+
+## Desktop health
+
+A read-only health panel combines the current desired-state setup audit with
+compositor, audio/portal service, failed-user-unit and disk-space checks.
+Failures and unverified checks lead the default view. Snapshots are timestamped
+and become stale on age, failure or disconnect. Navigation never runs a repair.
+Hardware, authentication and inference remain unverified. See [health.md](health.md).
+
+## UI consistency
+
+Shared empty states now distinguish unavailable services, disabled radios and
+empty/search results. Inputs, dropdowns, list rows and editors use the same
+keyboard-only one-pixel focus convention. Dropdown Escape/Tab handling stays
+inside the popup; editors traverse the panel with Tab/Shift+Tab. Setup and health
+share semantic status labels. Rendered tests cover 1×, 1.5× and 2×.
+See [ui-consistency.md](ui-consistency.md).

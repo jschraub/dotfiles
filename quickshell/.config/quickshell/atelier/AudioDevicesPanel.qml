@@ -13,6 +13,8 @@ ColumnLayout {
     DevicePicker {
         Layout.fillWidth: true
         devices: root.service ? root.service.outputs : []
+        available: !!root.service
+        emptyTitle: "No audio outputs"
         current: root.service ? root.service.defaultOutput : null
         onPicked: device => root.service.setDefault(device, false)
     }
@@ -30,6 +32,8 @@ ColumnLayout {
     DevicePicker {
         Layout.fillWidth: true
         devices: root.service ? root.service.inputs : []
+        available: !!root.service
+        emptyTitle: "No microphones"
         current: root.service ? root.service.defaultInput : null
         onPicked: device => root.service.setDefault(device, true)
     }

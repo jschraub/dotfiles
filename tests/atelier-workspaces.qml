@@ -10,6 +10,8 @@ ShellRoot {
         property var output: Quickshell.screens[0]
         property bool preview: true
         property string panel: ""
+        property string openedOn: ""
+        property var requests: []
         property var notificationService: null
         property var state: ({
             monitors: [{ name: output.name, activeWorkspace: { id: 1 } }],
@@ -20,8 +22,8 @@ ShellRoot {
             audio: { percent: 50, muted: false }, battery: [],
             awake: { class: "deactivated", tooltip: "Allow idle sleep" }
         })
-        function send(action, extra) {}
-        function open(name, output) {}
+        function send(action, extra) { requests = requests.concat([action]); }
+        function open(name, output) { fakeShell.panel = name; openedOn = output ? output.name : ""; }
     }
     Atelier.Bar { id: bar; screen: fakeShell.output; shell: fakeShell }
     function find(item, name) {
@@ -41,8 +43,14 @@ ShellRoot {
             fakeShell.state = next;
         }
         function preview(enabled: bool): void { fakeShell.preview = enabled; }
+        function activateAI(): void { find(bar.contentItem, "ai-control").clicked(); }
         function status(): string {
             const applications = find(bar.contentItem, "applications-control");
+            const ai = find(bar.contentItem, "ai-control");
+            const aiGeometry = { name: ai.Accessible.name, text: ai.text, selected: ai.selected,
+                x: ai.mapToItem(bar.contentItem, 0, 0).x, width: ai.width,
+                applicationsRight: applications.mapToItem(bar.contentItem, applications.width, 0).x,
+                workspaceLeft: find(bar.contentItem, "workspace-1").mapToItem(bar.contentItem, 0, 0).x };
             const combined = find(applications.contentItem, "button-label");
             const icon = find(applications.contentItem, "applications-icon") || combined;
             const caption = find(applications.contentItem, "applications-caption") || combined;
@@ -79,6 +87,8 @@ ShellRoot {
                     inkRight: button.width - left - metrics.tightBoundingRect.width };
             });
             return JSON.stringify({ width: bar.width, entries: entries, applications: applicationGeometry,
+                ai: aiGeometry, panel: fakeShell.panel, openedOn: fakeShell.openedOn, output: bar.screen.name,
+                requests: fakeShell.requests,
                 accent: Atelier.Theme.accent.toString(), muted: Atelier.Theme.muted.toString(), raised: Atelier.Theme.raised.toString() });
         }
     }

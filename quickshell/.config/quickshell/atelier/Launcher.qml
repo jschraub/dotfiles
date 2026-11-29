@@ -252,7 +252,7 @@ ColumnLayout {
             Keys.onUpPressed: Focus.row(list, index - 1)
             background: Rectangle {
                 radius: 9; color: row.index === list.currentIndex ? Theme.raised : "transparent"
-                border.width: row.visualFocus ? 2 : 0; border.color: Theme.accent
+                border.width: row.visualFocus ? 1 : 0; border.color: Theme.accent
             }
             contentItem: RowLayout {
                 spacing: 12
@@ -305,11 +305,12 @@ ColumnLayout {
                 }
             }
         }
-        Label {
+        EmptyState {
             anchors.centerIn: parent; visible: list.count === 0
-            text: root.mode === "files" ? (!root.payload ? "Type a filename to search your home directory"
+            title: root.mode === "files" ? (!root.payload ? "Type a filename to search your home directory"
                 : shell.fileService.scanning ? "Indexing home… Results appear as files are found." : "No matching files") : "No apps or commands found"
-            color: Theme.muted; wrapMode: Text.WordWrap; width: parent.width; horizontalAlignment: Text.AlignHCenter
+            detail: root.mode === "files" ? "Names and paths only. Hidden files stay excluded unless explicitly enabled." : "Try another app name, action or keyword."
+            width: parent.width
         }
     }
     Label {

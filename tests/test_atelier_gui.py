@@ -40,6 +40,22 @@ class AtelierGuiTest(unittest.TestCase):
                     time.sleep(0.05)
                 self.assertIsNone(process.poll())
                 sample = json.loads(response.stdout)
+                ai = sample['ai']
+                self.assertEqual(ai['text'], 'AI')
+                self.assertEqual(ai['name'], 'AI Ask and Work')
+                self.assertGreater(ai['x'], ai['applicationsRight'])
+                self.assertLess(ai['x'] + ai['width'], ai['workspaceLeft'])
+                self.assertEqual(sample['requests'], [])
+                activated = subprocess.run([QS, 'ipc', '--pid', str(process.pid), 'call', 'test', 'activateAI'],
+                                           env=env, text=True, capture_output=True, timeout=5)
+                self.assertEqual(activated.returncode, 0)
+                after_ai = subprocess.run([QS, 'ipc', '--pid', str(process.pid), 'call', 'test', 'status'],
+                                         env=env, text=True, capture_output=True, timeout=5)
+                ai_state = json.loads(after_ai.stdout)
+                self.assertEqual(ai_state['panel'], 'ai')
+                self.assertEqual(ai_state['openedOn'], ai_state['output'])
+                self.assertTrue(ai_state['ai']['selected'])
+                self.assertEqual(ai_state['requests'], [], 'AI bar navigation must not submit prompts or execute commands')
                 def check_app_alignment(sample):
                     app = sample["applications"]
                     self.assertAlmostEqual(app["iconCenter"], app["height"] / 2, delta=1, msg=app)
@@ -265,7 +281,7 @@ class AtelierGuiTest(unittest.TestCase):
                     time.sleep(0.1)
                 self.assertIsNone(process.poll(), "QML did not load")
                 self.assertEqual(ipc("health").stdout.strip(), "ready")
-                for name in ["launcher", "ai", "updates", "battery", "displays", "bindings", "audio", "audioDevices", "bluetooth", "media", "tray", "calendar", "network", "notifications", "power", "clipboard", "sharing"]:
+                for name in ["launcher", "ai", "updates", "health", "battery", "displays", "bindings", "audio", "audioDevices", "bluetooth", "media", "tray", "calendar", "network", "notifications", "power", "clipboard", "sharing"]:
                     with self.subTest(panel=name):
                         self.assertEqual(ipc("toggle", name).returncode, 0)
                         time.sleep(0.4)
