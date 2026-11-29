@@ -40,7 +40,7 @@ class AdvancedPowerTest(unittest.TestCase):
             self.assertIn('Unable to check', result['boot-menu']['reason'])
 
     def test_advanced_actions_use_exact_one_shot_flags_without_force_or_sudo(self):
-        for choice, flag in [('firmware', '--firmware-setup'), ('boot-menu', '--boot-loader-menu=60s')]:
+        for choice, flag in [('firmware', '--firmware-setup'), ('boot-menu', '--boot-loader-menu=0')]:
             with self.subTest(choice=choice), patch.object(backend, 'boot_options', return_value=self.capabilities()), \
                     patch.object(backend, 'command') as run, patch.object(backend, 'detached') as detached:
                 backend.action({'action': 'power', 'choice': choice})
