@@ -30,6 +30,10 @@ ShellRoot {
             window.contentItem.Window.window.requestActivate();
             keyboard.keySequence(sequence);
         }
+        function focusControl(name: string): void {
+            const item = find(panel, name);
+            if (item) { item.forceActiveFocus(Qt.TabFocusReason); Focus.reveal(item); }
+        }
         function status(): string {
             return JSON.stringify({
                 started: service.started, available: service.available, busy: service.busy,
@@ -45,5 +49,13 @@ ShellRoot {
         let values = typeof item.text === "string" ? [item.text] : [];
         for (const child of item.children || []) values = values.concat(collectText(child));
         return values;
+    }
+    function find(item, name) {
+        if (item.objectName === name) return item;
+        for (const child of item.children || []) {
+            const match = find(child, name);
+            if (match) return match;
+        }
+        return null;
     }
 }

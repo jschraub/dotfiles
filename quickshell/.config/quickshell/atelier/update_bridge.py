@@ -29,7 +29,7 @@ def main():
             if len(line) > 4096:
                 raise ValueError()
             request = json.loads(line)
-            if not isinstance(request, dict) or request.get('action') not in ('status', 'check', 'update'):
+            if not isinstance(request, dict) or request.get('action') not in ('status', 'check', 'update', 'setup-ai', 'setup-thunar'):
                 raise ValueError()
             data = controller.handle(request['action'])
             response = dict(type='result', requestId=request.get('requestId'), ok=True, data=data)

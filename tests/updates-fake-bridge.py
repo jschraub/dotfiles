@@ -20,7 +20,7 @@ for line in sys.stdin:
         continue
     if action == 'check':
         checked = '2026-11-28T12:00:00+00:00'
-    if action == 'update':
+    if action in ('update', 'setup-ai', 'setup-thunar'):
         terminal = True
     blocked = mode == 'blocked'
     status = dict(
@@ -31,6 +31,12 @@ for line in sys.stdin:
         refresh=['quickshell'], installed_items=['quickshell'],
         incoming_changes=['quickshell/shell.qml'], local_changes=[],
         manual_steps=[dict(command='./setup.sh ai', reason='Review changed AI runtime files')],
+        setup_options=[
+            dict(id='setup-ai', title='Set up AI runtime', ready=True,
+                 reason='AI setup source changed. This is not a configuration audit.'),
+            dict(id='setup-thunar', title='Apply Thunar settings', ready=True,
+                 reason='Optional setup, not a drift warning.')
+        ],
         manual_review=[], blockers=['Tracked files have local changes.'] if blocked else [],
         can_check=not blocked, can_update=not blocked, update_active=False,
         missing_dependencies=[], authentication_refresh_required=False,

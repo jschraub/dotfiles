@@ -213,6 +213,29 @@ class DesktopUpdateTest(unittest.TestCase):
         self.assertFalse(any(command[:2] == ['git', 'fetch'] for command in self.updater.commands))
         self.assertFalse(any(command[0] in ('sudo', 'stow', 'hyprctl') for command in self.updater.commands))
 
+    def test_ui_setup_uses_fixed_action_id_and_requires_pulling_changed_sources_first(self):
+        self.seed_state()
+        self.remote_commit('atelier-ai/package.json', '{"version":"fixture"}')
+        self.git('fetch', 'origin')
+        terminal = Mock()
+        terminal.poll.return_value = None
+        spawn = Mock(return_value=terminal)
+        ui = update.UpdateController(self.updater, spawn=spawn)
+        step = ui.handle('status')['status']['manual_steps'][0]
+        self.assertEqual(step['id'], 'setup-ai')
+        self.assertFalse(step['ready'])
+        with self.assertRaisesRegex(update.UpdateError, 'Pull|update'):
+            ui.handle('setup-ai')
+        spawn.assert_not_called()
+        self.git('merge', '--ff-only', 'origin/main')
+        step = ui.handle('status')['status']['manual_steps'][0]
+        self.assertTrue(step['ready'])
+        ui.handle('setup-ai')
+        self.assertEqual(spawn.call_args.args[0][-2:], ['--action', 'setup-ai'])
+        with self.assertRaisesRegex(update.UpdateError, 'already open'):
+            ui.handle('setup-thunar')
+        self.assertEqual(spawn.call_count, 1)
+
     def test_ui_update_revalidates_local_edits_instead_of_trusting_cached_status(self):
         spawn = Mock()
         ui = update.UpdateController(self.updater, spawn=spawn)

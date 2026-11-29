@@ -19,6 +19,11 @@ desktop-shell toggle updates
 - The panel distinguishes the checkout, cached remote and last verified
   deployment revisions. It shows incoming paths, missing dependencies, manual
   setup follow-ups and the last recorded checks.
+- **Set up AI runtime** and **Apply Thunar settings** run those fixed setup
+  actions in Ghostty. There is no command to copy or type. Review and approve
+  prompts there. Setup shares the deployment lock, rechecks the checkout and
+  never removes apps. If relevant incoming sources have not been pulled yet,
+  update the checkout first; the setup button remains disabled until then.
 - Local edits, conflicting profiles, unrelated history and concurrent updates
   are not overridden. The backend revalidates before launching the terminal.
 
@@ -26,6 +31,14 @@ The worker starts lazily and stays separate from the desktop-control backend.
 Only an open update terminal or active deployment triggers periodic cached
 status reads while the panel is visible. Disconnects never replay actions.
 Closing the panel does not terminate an update terminal.
+
+Setup options are not drift warnings. A source-change notice means relevant
+files changed in the checkout or cached incoming update. It does not prove that
+the installed configuration is wrong. Optional setup buttons remain available
+for explicit installation/reapplication even when no source change is pending.
+An audit's `DRIFT` result or a specific missing-dependency warning is evidence
+of a machine-local mismatch. Setup does not advance the verified-deployment
+record; run the normal reviewed update/audit flow to obtain that verification.
 
 After completion, read the verified deployment record in the panel. A Ghostty
 exit code is not treated as proof of success. The terminal keeps the updater's

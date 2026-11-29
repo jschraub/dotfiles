@@ -26,11 +26,14 @@ QtObject {
     }
     function check() { request("check"); }
     function update() { request("update"); }
+    function setup(action) { if (["setup-ai", "setup-thunar"].includes(action)) request(action); }
     function request(action) {
-        if (!started || busy || !["status", "check", "update"].includes(action)) return;
+        if (!started || busy || !["status", "check", "update", "setup-ai", "setup-thunar"].includes(action)) return;
         if (action !== "status" && (!available || terminalOpen || status.update_active)) return;
         if (action === "check" && !status.can_check) return;
         if (action === "update" && !status.can_update) return;
+        if (action.startsWith("setup-") && (!status.can_update
+                || !(status.setup_options || []).some(step => step.id === action && step.ready))) return;
         message = ""; busy = true; pending = ++sequence;
         worker.write(JSON.stringify({ action: action, requestId: pending }) + "\n");
     }

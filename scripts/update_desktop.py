@@ -268,7 +268,7 @@ class Updater:
                       machine=None, last_verified_revision=None, last_verified_checked=False,
                       remote=dict(cached=True),
                       incoming_changes=[], local_changes=[], installed_items=[],
-                      refresh=[], manual_steps=[], blockers=[], can_check=False, can_update=False,
+                      refresh=[], manual_steps=[], setup_options=[], blockers=[], can_check=False, can_update=False,
                       missing_dependencies=[], authentication_refresh_required=False,
                       update_active=False, last_verified_at=None, checks={})
         try:
@@ -307,13 +307,18 @@ class Updater:
         except (UpdateError, OSError, ValueError) as error:
             status['blockers'].append(str(error))
         changed = set(status['incoming_changes'] + status['local_changes'])
-        for prefixes, command, reason in (
-            (('atelier-ai/', 'scripts/setup_atelier_ai.py'), './setup.sh ai', 'Review/install changed AI runtime files'),
-            (('thunar/', 'setup-thunar.sh', 'scripts/configure_thunar.py'), './setup.sh thunar', 'Review/apply changed file-manager defaults'),
+        for action, title, prefixes, command, reason in (
+            ('setup-ai', 'Set up AI runtime', ('atelier-ai/', 'scripts/setup_atelier_ai.py'), './setup.sh ai', 'AI setup source changed. This is not a configuration audit.'),
+            ('setup-thunar', 'Apply Thunar settings', ('thunar/', 'setup-thunar.sh', 'scripts/configure_thunar.py'), './setup.sh thunar', 'File-manager setup source changed. This is not a configuration audit.'),
         ):
             paths = sorted(path for path in changed if path.startswith(prefixes))
+            ready = not any(path == 'setup.sh' or path.startswith(prefixes) for path in status['incoming_changes'])
+            option = dict(id=action, title=title, command=command,
+                          reason=reason if paths else 'Optional setup, not a drift warning. Install or reapply these settings from this checkout.',
+                          paths=paths, ready=ready)
+            status['setup_options'].append(option)
             if paths:
-                status['manual_steps'].append(dict(command=command, reason=reason, paths=paths))
+                status['manual_steps'].append(option)
         status['manual_review'] = sorted(path for path in changed if path.startswith(MANUAL) or path.endswith('/fish_plugins'))
         status['verified_current_checkout'] = bool(status['last_verified_revision'] == revision and not status['blockers'])
         return status
@@ -470,17 +475,26 @@ class UpdateController:
                     raise UpdateError('Could not fetch origin/main. Check network or Git authentication in a terminal. Nothing was installed or retried.') from None
             self.checked_at = datetime.now(timezone.utc).isoformat()
             return self.snapshot("Fetched origin/main. Nothing was installed.")
-        if action == 'update':
+        if action in ('update', 'setup-ai', 'setup-thunar'):
             if self.terminal is not None and self.terminal.poll() is None:
                 raise UpdateError('An update terminal is already open. Complete or close it first.')
             status = self.updater.status()
             if not status['can_update']:
                 raise UpdateError(' '.join(status['blockers']) or 'Inspect the desktop update status before deploying.')
+            if action != 'update':
+                step = next((step for step in status['setup_options'] if step['id'] == action), None)
+                if not step:
+                    raise UpdateError('That setup step is no longer pending. Refresh status.')
+                if not step['ready']:
+                    raise UpdateError('Pull the changed setup sources using Review and update first.')
             with update_lock(self.updater.state_path(status['machine'])):
-                self.terminal = self.spawn([
+                argv = [
                     'ghostty', '--gtk-single-instance=false', '-e', sys.executable, '-B',
                     str(self.updater.root / 'scripts/run_desktop_update.py')
-                ], cwd=self.updater.root, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                ]
+                if action != 'update':
+                    argv.extend(['--action', action])
+                self.terminal = self.spawn(argv, cwd=self.updater.root, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                     stderr=subprocess.DEVNULL, start_new_session=True)
             return self.snapshot("Update terminal opened. Review its plan and prompts. No unattended approval was given.")
         raise UpdateError('Choose a supported desktop update action.')

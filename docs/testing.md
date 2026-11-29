@@ -58,7 +58,7 @@ Coverage includes:
 - A stopped AI bridge and an unavailable OpenCode service.
 - Desktop update panel at 1×, 1.5× and 2×: opening without a fetch, explicit
   checks, reviewed terminal handoff, keyboard navigation, blocked local edits,
-  visible fetch failure, and reconnects without replay.
+  visible fetch failure, fixed AI/Thunar setup actions, and reconnects without replay.
 - Workspace shortcut tabs and text contrast.
 
 Native PanelWindow tests need a Wayland compositor. They are not silently

@@ -88,11 +88,28 @@ ColumnLayout {
                 color: Theme.muted; font.pixelSize: 12; Layout.fillWidth: true; wrapMode: Text.WrapAnywhere; elide: Text.ElideNone
             }
             Repeater {
-                model: status.manual_steps || []
-                Label {
+                model: status.setup_options || []
+                ColumnLayout {
                     required property var modelData
-                    text: "Manual setup after pulling, review first\n" + modelData.command + "\n" + modelData.reason
-                    color: Theme.accent; Layout.fillWidth: true; wrapMode: Text.WordWrap; elide: Text.ElideNone
+                    id: setupStep
+                    Layout.fillWidth: true; spacing: 6
+                    Label {
+                        text: setupStep.modelData.reason
+                        color: Theme.accent; Layout.fillWidth: true; wrapMode: Text.WordWrap; elide: Text.ElideNone
+                    }
+                    ActionButton {
+                        objectName: "updates-" + (setupStep.modelData.id || "unsupported-step")
+                        text: setupStep.modelData.title || "Setup unavailable"
+                        enabled: root.idle && !root.updating && !!status.can_update && !!setupStep.modelData.ready
+                        onClicked: service.setup(setupStep.modelData.id)
+                    }
+                    Label {
+                        text: setupStep.modelData.ready
+                            ? "Opens a terminal for setup and approval. It does not remove apps."
+                            : "Update the checkout first to make this setup available."
+                        color: Theme.muted; font.pixelSize: 12; Layout.fillWidth: true
+                        wrapMode: Text.WordWrap; elide: Text.ElideNone
+                    }
                 }
             }
             Label {

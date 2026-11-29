@@ -29,6 +29,12 @@ class UpdatesGuiTest(unittest.TestCase):
     def test_worker_exit_does_not_replay_a_check_on_reconnect(self):
         self.exercise('1', 'stopped')
 
+    def test_ai_setup_button_uses_fixed_action_and_cannot_launch_twice(self):
+        self.exercise('1', 'setup-ai')
+
+    def test_thunar_setup_button_uses_fixed_action_and_cannot_launch_twice(self):
+        self.exercise('1', 'setup-thunar')
+
     def exercise(self, scale, mode=''):
         with tempfile.TemporaryDirectory() as directory, tempfile.TemporaryFile(mode='w+') as log:
             target = Path(directory) / 'atelier'
@@ -79,6 +85,18 @@ class UpdatesGuiTest(unittest.TestCase):
                     ipc('key', 'Alt+U')
                     ipc('key', 'Alt+C')
                     self.assertEqual([json.loads(line)['action'] for line in record.read_text().splitlines()], ['status'])
+                    return
+                if mode in ('setup-ai', 'setup-thunar'):
+                    self.assertTrue(any('not a' in text and ('audit' in text or 'drift' in text) for text in current['text']))
+                    ipc('focusControl', 'updates-' + mode)
+                    self.assertEqual(state()['focused'], 'updates-' + mode)
+                    ipc('key', 'Return')
+                    wait_for(lambda s: s['terminal'] and not s['busy'])
+                    ipc('key', 'Return')
+                    actions = [json.loads(line)['action'] for line in record.read_text().splitlines()]
+                    self.assertEqual(actions.count(mode), 1)
+                    self.assertEqual(actions.count('update'), 0)
+                    self.assertEqual(actions.count('check'), 0)
                     return
                 self.assertEqual(current['focused'], 'updates-check')
                 ipc('key', 'Tab')
