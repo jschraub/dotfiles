@@ -26,14 +26,25 @@ async function fixture(t) {
         permission: { request: { list: async () => ({ data: [{ sessionID: "sesTest" }] }) } },
         form: { list: async () => ({ data: [] }) },
         session: {
-            list: async (input = {}) => ({ data: [...store.values()].filter(s => !input.directory || s.location.directory === input.directory), cursor: {} }),
+            list: async (input = {}) => ({ data: [...store.values()].filter(s =>
+                (!input.directory || s.location.directory === input.directory)
+                && (input.parentID === null ? !s.parentID : !input.parentID || s.parentID === input.parentID)
+                && (input.archived === undefined || !!s.time?.archived === input.archived)), cursor: {} }),
             active: async () => ({ sesTest: { type: "running" } }),
-            get: async ({ sessionID }) => store.get(sessionID),
+            get: async ({ sessionID }) => {
+                if (!store.has(sessionID)) throw Object.assign(new Error("Missing fixture session"), { name: "SessionNotFoundError", status: 404 });
+                return store.get(sessionID);
+            },
             update: async input => {
                 calls.push(["update", structuredClone(input)]);
-                const { sessionID, ...values } = input;
+                const { sessionID, archived, ...values } = input;
                 Object.assign(store.get(sessionID), structuredClone(values));
+                if (archived !== undefined) {
+                    store.get(sessionID).time.archived = archived ? Date.now() : undefined;
+                    store.get(sessionID).time.updated = Date.now();
+                }
             },
+            remove: async input => { calls.push(["remove", input]); store.delete(input.sessionID); },
             switchAgent: async input => {
                 calls.push(["switchAgent", input]);
                 store.get(input.sessionID).agent = input.agent;
@@ -69,6 +80,160 @@ test("validation rejects session paths and invalid model references", () => {
     assert.throws(() => modelRef({ id: "x" }));
     assert.throws(() => text(" "));
     assert.throws(() => text("x".repeat(32001)));
+});
+function addAsk(f, id, ageDays = 0, values = {}) {
+    const session = { id, title: "Ask " + id, agent: "atelier-ask", model,
+        location: { directory: f.controller.askDirectory }, permissions: structuredClone(ASK_PERMISSIONS),
+        metadata: { "atelier-kind": "ask" },
+        time: { created: Date.now() - ageDays * 86400000, updated: Date.now() - ageDays * 86400000 },
+        ...values };
+    f.store.set(id, session);
+    return session;
+}
+test("history listing and saving retention never delete, archive or submit prompts", async t => {
+    const f = await fixture(t);
+    addAsk(f, "sesOldAsk", 60);
+    await f.controller.handle({ action: "history-list", reset: true, filter: "all" });
+    assert.deepEqual(f.controller.history.items.map(item => item.id), ["sesOldAsk"]);
+    await f.controller.preferences({ retentionDays: 30 });
+    assert.equal(f.controller.prefs.retentionDays, 30);
+    assert.equal(JSON.parse(await readFile(path.join(f.dir, "ai-settings.json"))).retentionDays, 30);
+    assert.ok(!f.calls.some(([name]) => ["remove", "update", "prompt", "create"].includes(name)));
+    assert.equal(f.controller.history.plan, null);
+    await assert.rejects(f.controller.preferences({ retentionDays: -1 }), /keep forever/);
+});
+test("single deletion is previewed, token-bound, verified and cannot be replayed", async t => {
+    const f = await fixture(t);
+    addAsk(f, "sesDelete");
+    await f.controller.history.list({ reset: true });
+    await f.controller.handle({ action: "history-plan", id: "sesDelete" });
+    const plan = f.events.filter(([kind]) => kind === "ask-history-plan").at(-1)[1];
+    assert.equal(plan.items[0].id, "sesDelete");
+    assert.ok(!f.calls.some(([name]) => name === "remove"));
+    await f.controller.handle({ action: "history-delete", token: plan.token });
+    assert.ok(!f.store.has("sesDelete"));
+    assert.ok(f.store.has("sesTest"), "Work must remain untouched");
+    assert.deepEqual(f.calls.filter(([name]) => name === "remove"), [["remove", { sessionID: "sesDelete" }]]);
+    await assert.rejects(f.controller.handle({ action: "history-delete", token: plan.token }), /missing or expired/);
+    assert.equal(f.calls.filter(([name]) => name === "remove").length, 1);
+});
+test("cancelled, expired and changed-session deletion reviews do not remove anything", async t => {
+    const f = await fixture(t);
+    const ask = addAsk(f, "sesKeep");
+    await f.controller.history.list({ reset: true });
+    await f.controller.history.review(ask.id);
+    let token = f.controller.history.plan.token;
+    f.controller.history.cancel();
+    await assert.rejects(f.controller.history.remove(token), /missing or expired/);
+    await f.controller.history.review(ask.id);
+    token = f.controller.history.plan.token;
+    ask.title = "Changed after review";
+    await assert.rejects(f.controller.history.remove(token), /changed after review/);
+    await f.controller.history.review(ask.id);
+    token = f.controller.history.plan.token;
+    f.controller.history.plan.expires = 0;
+    await assert.rejects(f.controller.history.remove(token), /missing or expired/);
+    assert.ok(!f.calls.some(([name]) => name === "remove"));
+});
+test("history refuses Work, custom permissions, active Ask and recursive child deletion", async t => {
+    const f = await fixture(t);
+    const custom = addAsk(f, "sesCustom", 60, { permissions: [] });
+    const parent = addAsk(f, "sesParent", 60);
+    f.store.set("sesChildWork", { ...f.store.get("sesTest"), id: "sesChildWork", parentID: parent.id });
+    const running = addAsk(f, "sesRunning", 60);
+    f.client.session.active = async () => ({ [running.id]: {} });
+    await f.controller.history.list({ reset: true, filter: "all" });
+    for (const id of ["sesTest", custom.id, parent.id, running.id])
+        await assert.rejects(f.controller.history.review(id));
+    await assert.rejects(f.controller.history.archive("sesTest", true));
+    assert.ok(!f.calls.some(([name]) => name === "remove" || name === "update"));
+});
+test("retention reviews only loaded old idle Ask, excludes the current conversation, and rechecks policy", async t => {
+    const f = await fixture(t);
+    addAsk(f, "sesOld", 60);
+    addAsk(f, "sesRecent", 2);
+    addAsk(f, "sesCurrent", 60);
+    f.controller.chat = { id: "sesCurrent", messages: [] };
+    await f.controller.preferences({ retentionDays: 30 });
+    await f.controller.history.list({ reset: true, filter: "all" });
+    await f.controller.history.review();
+    assert.deepEqual(f.controller.history.plan.snapshots.map(session => session.id), ["sesOld"]);
+    const token = f.controller.history.plan.token;
+    await f.controller.preferences({ retentionDays: 7 });
+    await assert.rejects(f.controller.history.remove(token), /Retention changed/);
+    assert.ok(!f.calls.some(([name]) => name === "remove"));
+});
+test("archive and restore touch only the selected Ask archive flag and verify readback", async t => {
+    const f = await fixture(t);
+    addAsk(f, "sesArchive");
+    await f.controller.history.archive("sesArchive", true);
+    assert.ok(f.store.get("sesArchive").time.archived);
+    await f.controller.history.archive("sesArchive", false);
+    assert.equal(f.store.get("sesArchive").time.archived, undefined);
+    assert.deepEqual(f.calls.filter(([name]) => name === "update").map(([, input]) => input),
+        [{ sessionID: "sesArchive", archived: true }, { sessionID: "sesArchive", archived: false }]);
+    assert.ok(!f.calls.some(([name]) => name === "remove" || name === "prompt"));
+});
+test("an ambiguous history deletion is never retried or claimed successful", async t => {
+    const f = await fixture(t);
+    addAsk(f, "sesAmbiguous");
+    await f.controller.history.list({ reset: true });
+    await f.controller.history.review("sesAmbiguous");
+    let attempts = 0;
+    f.client.session.remove = async () => { attempts++; throw new Error("DO_NOT_EMIT secret"); };
+    await assert.rejects(f.controller.history.remove(f.controller.history.plan.token));
+    assert.equal(attempts, 1);
+    assert.equal(f.controller.history.plan, null);
+    assert.ok(f.controller.history.items.some(item => item.id === "sesAmbiguous"));
+});
+test("history pagination remains scoped and repeated cursors cannot broaden deletion", async t => {
+    const f = await fixture(t);
+    const first = addAsk(f, "sesPageOne");
+    const second = addAsk(f, "sesPageTwo");
+    f.client.session.list = async input => input.cursor
+        ? { data: [second, f.store.get("sesTest")], cursor: {} }
+        : { data: [first], cursor: { next: "opaque-next" } };
+    await f.controller.history.list({ reset: true });
+    await f.controller.history.list();
+    assert.deepEqual(f.controller.history.items.map(item => item.id), [first.id, second.id]);
+    assert.ok(!f.controller.history.items.some(item => item.id === "sesTest"));
+    f.client.session.list = async () => ({ data: [first], cursor: { next: "repeated" } });
+    await f.controller.history.list({ reset: true });
+    await assert.rejects(f.controller.history.list(), /invalid history cursor/);
+    assert.ok(!f.calls.some(([name]) => name === "remove"));
+});
+test("activity or children appearing after review block deletion before the native recursive API", async t => {
+    const f = await fixture(t);
+    const ask = addAsk(f, "sesChangedActivity");
+    await f.controller.history.list({ reset: true });
+    await f.controller.history.review(ask.id);
+    f.client.session.active = async () => ({ [ask.id]: {} });
+    await assert.rejects(f.controller.history.remove(f.controller.history.plan.token), /running/);
+    f.client.session.active = async () => ({});
+    await f.controller.history.review(ask.id);
+    f.store.set("sesLateChild", { ...f.store.get("sesTest"), id: "sesLateChild", parentID: ask.id });
+    await assert.rejects(f.controller.history.remove(f.controller.history.plan.token), /child sessions/);
+    assert.ok(!f.calls.some(([name]) => name === "remove"));
+});
+test("partial cleanup failure refreshes actual remaining history and never retries a deletion", async t => {
+    const f = await fixture(t);
+    addAsk(f, "sesOldOne", 60);
+    addAsk(f, "sesOldTwo", 60);
+    await f.controller.preferences({ retentionDays: 30 });
+    await f.controller.history.list({ reset: true });
+    await f.controller.history.review();
+    const remove = f.client.session.remove;
+    let attempts = 0;
+    f.client.session.remove = async request => {
+        if (++attempts === 2) throw new Error("Ambiguous network failure");
+        return remove(request);
+    };
+    await assert.rejects(f.controller.history.remove(f.controller.history.plan.token));
+    assert.equal(attempts, 2);
+    assert.equal(f.controller.history.plan, null);
+    assert.ok(!f.controller.history.items.some(item => item.id === "sesOldOne"));
+    assert.ok(f.controller.history.items.some(item => item.id === "sesOldTwo"));
+    assert.ok(f.store.has("sesTest"));
 });
 test("opening AI only reads catalog; credentials and model settings never reach QML", async t => {
     const f = await fixture(t);

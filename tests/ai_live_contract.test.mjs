@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { pathToFileURL } from "node:url";
 import path from "node:path";
 import { setTimeout } from "node:timers/promises";
-import { AIController } from "../quickshell/.config/quickshell/atelier/ai_core.mjs";
+import { AIController, ASK_PERMISSIONS } from "../quickshell/.config/quickshell/atelier/ai_core.mjs";
 
 const { ATELIER_OPENCODE_URL: baseUrl, ATELIER_TEST_HOME: home } = process.env;
 assert.ok(baseUrl?.startsWith("http://127.0.0.1:") && home, "Only run via the isolated Python harness");
@@ -27,6 +27,41 @@ test("real server rejects the invalid message ID previously accepted by the HTTP
         sessionID: session.id, id: "msgFixture", text: "Never execute", resume: false
     }, bounded()), error => error.name === "InvalidRequestError");
     assert.deepEqual((await client.message.list({ sessionID: session.id }, bounded())).data, []);
+});
+
+test("Ask history archive, restore and reviewed leaf deletion use the real API without inference", async () => {
+    const controller = new AIController({
+        connect: async () => client, emit: () => {}, spawn: () => assert.fail("No external applications"),
+        home, stateDir: path.join(home, "history-atelier")
+    });
+    await controller.init();
+    await controller.ensureAskProfile();
+    const createAsk = title => client.session.create({
+        location: { directory: controller.askDirectory }, agent: "atelier-ask",
+        permissions: ASK_PERMISSIONS, metadata: { "atelier-kind": "ask" }, title
+    }, bounded());
+    const leaf = await createAsk("Disposable history leaf");
+    const parent = await createAsk("Keep parent with child");
+    const child = await client.session.create({ parentID: parent.id,
+        metadata: { "atelier-kind": "work" }, title: "Preserve child fixture" }, bounded());
+    await controller.history.list({ reset: true, filter: "all" });
+    assert.ok(controller.history.items.some(item => item.id === leaf.id && item.managed));
+    assert.ok(!controller.history.items.some(item => item.id === child.id));
+    await assert.rejects(controller.history.review(parent.id), /child sessions/);
+    assert.equal((await client.session.get({ sessionID: child.id }, bounded())).id, child.id);
+    await controller.history.archive(parent.id, true);
+    assert.ok(!(await client.session.get({ sessionID: child.id }, bounded())).time.archived,
+              "Archiving the Ask parent must not archive its child Work fixture");
+    await controller.history.archive(parent.id, false);
+    await controller.history.archive(leaf.id, true);
+    assert.ok((await client.session.get({ sessionID: leaf.id }, bounded())).time.archived);
+    await controller.history.archive(leaf.id, false);
+    assert.ok(!(await client.session.get({ sessionID: leaf.id }, bounded())).time.archived);
+    await controller.history.review(leaf.id);
+    await controller.history.remove(controller.history.plan.token);
+    assert.ok(!controller.history.items.some(item => item.id === leaf.id));
+    assert.equal((await client.session.get({ sessionID: parent.id }, bounded())).id, parent.id);
+    assert.equal((await client.session.get({ sessionID: child.id }, bounded())).tokens.output, 0);
 });
 
 test("Atelier Ask and Work requests pass native validation and preserve one queued message each", async () => {

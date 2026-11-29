@@ -66,6 +66,13 @@ Coverage includes:
 - Themed AI dropdowns support keyboard selection without sending. Multiline
   editors use Enter for newlines, Ctrl+Enter to send and keyboard-only outlines.
   A failed Work creation leaves its form available to correct.
+- Ask history at 1×, 1.5× and 2×: explicit browsing, archive, retention
+  preferences, deletion review/cancellation, expired reviews and disconnects
+  without replay. Core tests reject Work/custom-policy/active/child-bearing
+  sessions and cover pagination, changed reviews and partial deletion failure.
+- The isolated real OpenCode API test exercises archive, restore and reviewed
+  leaf deletion, preserving child sessions. It uses only disposable sessions,
+  never the user's history, and submits no inference for history operations.
 - Desktop update panel at 1×, 1.5× and 2×: opening without a fetch, explicit
   checks, reviewed terminal handoff, keyboard navigation, blocked local edits,
   visible fetch failure, the combined setup action, machine settings, and

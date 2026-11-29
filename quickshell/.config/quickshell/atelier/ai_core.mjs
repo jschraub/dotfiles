@@ -4,6 +4,7 @@ import { constants } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
 import { isDeepStrictEqual } from "node:util";
+import { AskHistory, HistoryError, RETENTION_DAYS } from "./ask_history.mjs";
 
 export class InputError extends Error {}
 export class AIError extends InputError {
@@ -14,7 +15,7 @@ export class AIError extends InputError {
 export function publicError(error) {
     // Only our authored InputErrors may supply UI text. Never forward provider
     // bodies, URLs, stack traces or transport messages containing credentials.
-    if (error instanceof InputError)
+    if (error instanceof InputError || error instanceof HistoryError)
         return { code: error.code || "input", message: error.message, recovery: error.recovery || "review" };
     const status = error?.status ?? error?.statusCode ?? error?.response?.status;
     if (status === 401 || status === 403)
@@ -124,8 +125,15 @@ export class AIController {
         this.projects = []; this.sessions = [];
         this.chat = { id: "", messages: [] };
         this.askPending = null; this.askSessionID = ""; this.workPending = false;
-        this.prefs = { model: null, allowWeb: true };
+        this.prefs = { model: null, allowWeb: true, retentionDays: 0 };
         this.catalog = null; this.refreshPending = null;
+        this.history = new AskHistory({
+            connect: () => this.clientFor(), directory: () => this.askDirectory,
+            verify: session => this.verifyAsk(session, true), emit: (kind, data) => this.send(kind, data),
+            retention: () => this.prefs.retentionDays, current: () => this.chat.id,
+            running: () => !!this.askPending || this.workPending,
+            removed: id => { if (this.chat.id === id) { this.chat = { id: "", messages: [] }; this.send("chat", this.chat); } }
+        });
     }
     send(kind, data) { this.emit(kind, data); }
     async init() {
@@ -143,7 +151,10 @@ export class AIController {
             throw new InputError("AI settings are invalid. The file was preserved.");
         if (prefs.allowWeb !== undefined && typeof prefs.allowWeb !== "boolean")
             throw new InputError("Ask allowWeb must be true or false. The settings file was preserved.");
-        const next = { model: prefs.model ? modelRef(prefs.model) : null, allowWeb: prefs.allowWeb !== false };
+        if (prefs.retentionDays !== undefined && !RETENTION_DAYS.includes(prefs.retentionDays))
+            throw new InputError("Ask retention must be 0, 7, 30 or 90 days. The settings file was preserved.");
+        const next = { model: prefs.model ? modelRef(prefs.model) : null, allowWeb: prefs.allowWeb !== false,
+            retentionDays: prefs.retentionDays ?? 0 };
         const changed = !isDeepStrictEqual(next, this.prefs);
         this.prefs = next;
         if (force || changed) this.send("preferences", this.prefs);
@@ -216,8 +227,11 @@ export class AIController {
         if (this.askPending) throw new InputError("Wait for the current answer before changing Ask settings.");
         if (request.allowWeb !== undefined && typeof request.allowWeb !== "boolean")
             throw new InputError("Web access must be enabled or disabled.");
+        if (request.retentionDays !== undefined && !RETENTION_DAYS.includes(request.retentionDays))
+            throw new InputError("Choose keep forever, 7, 30 or 90 days.");
         const prefs = { model: request.model ? this.selectedModel(request.model) : null,
-            allowWeb: request.allowWeb === undefined ? this.prefs.allowWeb : request.allowWeb };
+            allowWeb: request.allowWeb === undefined ? this.prefs.allowWeb : request.allowWeb,
+            retentionDays: request.retentionDays ?? this.prefs.retentionDays };
         await privateJSON(path.join(this.stateDir, "ai-settings.json"), prefs);
         this.prefs = prefs;
         this.send("preferences", prefs);
@@ -284,6 +298,7 @@ export class AIController {
         this.send("chat", this.chat);
     }
     async ask(request) {
+        if (this.history.busy) throw new InputError("Wait for the history action before submitting a question.");
         if (this.askPending) throw new InputError("A question is already running.");
         const prompt = text(request.prompt);
         const chosen = request.model ? this.selectedModel(request.model) : this.defaultModel ? this.selectedModel(this.defaultModel) : null;
@@ -352,6 +367,7 @@ export class AIController {
         pending.abort();
     }
     async work(request) {
+        if (this.history.busy) throw new InputError("Wait for the history action before starting another AI action.");
         if (this.workPending) throw new InputError("A work action is already in progress.");
         this.workPending = true;
         this.send("work-busy", { busy: true });
@@ -401,6 +417,18 @@ export class AIController {
         case "refresh": return this.refresh(false);
         case "start": return this.refresh(true);
         case "preferences": return this.preferences(request);
+        case "history-list": return this.history.list({ reset: request.reset === true, filter: request.filter });
+        case "history-archive":
+            try { return await this.history.archive(sessionID(request.id), request.archived); }
+            finally { await this.refresh(); }
+        case "history-plan":
+            await this.reloadPreferences();
+            return this.history.review(request.id === undefined ? null : sessionID(request.id));
+        case "history-delete":
+            await this.reloadPreferences();
+            try { return await this.history.remove(request.token); }
+            finally { await this.refresh(); }
+        case "history-cancel": return this.history.cancel();
         case "ask": return this.ask(request);
         case "new": return this.newChat();
         case "cancel": return this.cancelAsk();

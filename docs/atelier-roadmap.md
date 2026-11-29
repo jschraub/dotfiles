@@ -60,3 +60,11 @@ restores known Ask sessions, and preserves unsent Ask/Work drafts. Shared
 dropdown/editor styling and multiline instructions follow the desktop palette
 and keyboard-focus policy. See [ai.md](ai.md). Provider inference and real
 authentication flows remain machine-local checks.
+
+## Ask history management
+
+History browsing, archive/restore and reviewed permanent deletion use OpenCode
+sessions directly. Retention is configurable and defaults to keep forever.
+Cleanup is explicit, scoped to loaded old Ask conversations, and never runs on
+open, refresh or preference save. Core, rendered-UI and isolated real-API tests
+cover the safety boundaries. See [ai.md](ai.md#managing-ask-history).

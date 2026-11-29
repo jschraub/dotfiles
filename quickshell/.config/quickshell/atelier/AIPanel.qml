@@ -24,11 +24,14 @@ ColumnLayout {
     function focusInitial() {
         if (service.mode === "work") workFilter.forceActiveFocus(Qt.TabFocusReason);
         else if (service.mode === "ask") prompt.forceActiveFocus(Qt.TabFocusReason);
+        else if (service.mode === "history") historyPanel.focusInitial();
         else settingsButton.forceActiveFocus(Qt.TabFocusReason);
     }
     Connections {
         target: root.service
         function onModeChanged() {
+            if (root.service.mode === "history") root.service.openHistory();
+            else root.service.cancelHistoryPlan();
             if (root.service.mode === "ask" && root.service.chat.model)
                 root.service.selectedModel = root.service.chat.model;
             Qt.callLater(root.focusInitial);
@@ -40,13 +43,17 @@ ColumnLayout {
         }
     }
     function dismiss() {
-        if (!creating) return false;
+        if (service.mode === "history" && service.historyPlan && !service.historyBusy) {
+            service.cancelHistoryPlan(); return true;
+        }
+        if (!creating || service.mode !== "work") return false;
         creating = false;
         focusInitial();
         return true;
     }
     Shortcut { sequence: "Alt+A"; onActivated: { service.mode = "ask"; root.focusInitial(); } }
     Shortcut { sequence: "Alt+W"; onActivated: { service.mode = "work"; root.focusInitial(); } }
+    Shortcut { sequence: "Alt+H"; onActivated: { service.mode = "history"; root.focusInitial(); } }
     Shortcut { sequence: "Alt+R"; onActivated: service.refresh() }
     Shortcut { sequence: "Ctrl+L"; onActivated: root.focusInitial() }
     Shortcut { sequence: "Ctrl+Return"; onActivated: {
@@ -59,6 +66,10 @@ ColumnLayout {
         Label { text: "AI Ask and Work"; font.pixelSize: 22; font.weight: Font.DemiBold; Layout.fillWidth: true }
         ActionButton { text: "Ask"; selected: service.mode === "ask"; showShortcut: true; hintShortcut: "Alt+A"; onClicked: { service.mode = "ask"; root.focusInitial(); } }
         ActionButton { text: "Work"; selected: service.mode === "work"; showShortcut: true; hintShortcut: "Alt+W"; onClicked: { service.mode = "work"; root.focusInitial(); } }
+        ActionButton {
+            objectName: "ai-history"; text: "History"; selected: service.mode === "history"
+            showShortcut: true; hintShortcut: "Alt+H"; onClicked: service.mode = "history"
+        }
         ActionButton { id: settingsButton; objectName: "ai-settings"; text: "Settings"; selected: service.mode === "settings"; onClicked: service.mode = "settings" }
     }
     RowLayout {
@@ -114,7 +125,7 @@ ColumnLayout {
     SelectField {
         id: modelPicker
         objectName: "ai-model"
-        visible: service.mode !== "work"
+        visible: ["ask", "settings"].includes(service.mode)
         Layout.fillWidth: true
         model: [{ label: "OpenCode default", id: "", providerID: "" }].concat(service.models); textRole: "label"
         currentIndex: service.selectedModel ? (
@@ -149,6 +160,19 @@ ColumnLayout {
             Layout.fillWidth: true; wrapMode: Text.WordWrap; color: Theme.muted; font.pixelSize: 11
             text: "Save Ask defaults to apply. Changes affect subsequent questions, not an answer already running."
         }
+        SelectField {
+            objectName: "ai-retention"
+            Layout.fillWidth: true
+            model: [{ label: "Ask history: keep forever", days: 0 }, { label: "Review conversations older than 7 days", days: 7 },
+                    { label: "Review conversations older than 30 days", days: 30 }, { label: "Review conversations older than 90 days", days: 90 }]
+            textRole: "label"; currentIndex: [0, 7, 30, 90].indexOf(service.settingsRetentionDays)
+            Accessible.name: "Ask history retention period"
+            onActivated: index => service.settingsRetentionDays = model[index].days
+        }
+        Label {
+            text: "Retention only marks old conversations for review in History. Saving never deletes or archives anything."
+            color: Theme.muted; font.pixelSize: 11; Layout.fillWidth: true; wrapMode: Text.WordWrap; elide: Text.ElideNone
+        }
         RowLayout {
             ActionButton { text: "Connect providers ↗"; enabled: service.started; onClicked: service.send("connect") }
             ActionButton { text: "Provider configuration ↗"; enabled: service.started; onClicked: service.send("edit-config") }
@@ -158,7 +182,8 @@ ColumnLayout {
             ActionButton {
                 objectName: "ai-save-defaults"
                 text: "Save Ask defaults"; enabled: service.canWork && !service.askBusy
-                onClicked: service.send("preferences", { model: service.selectedModel, allowWeb: service.settingsAllowWeb })
+                onClicked: service.send("preferences", { model: service.selectedModel, allowWeb: service.settingsAllowWeb,
+                    retentionDays: service.settingsRetentionDays })
             }
         }
         Repeater {
@@ -171,6 +196,13 @@ ColumnLayout {
             text: "No provider keys are stored in Atelier. Ask and Work conversations live in OpenCode. Web access follows your Ask setting. File, shell and desktop tools stay denied. Existing ChatGPT website history is not imported."
         }
     }
+    AskHistoryPanel {
+        id: historyPanel
+        objectName: "ai-history-panel"
+        visible: service.mode === "history"
+        Layout.fillWidth: true; Layout.fillHeight: true
+        service: root.service
+    }
     ColumnLayout {
         visible: service.mode === "ask"
         Layout.fillWidth: true; Layout.fillHeight: true; spacing: 10
@@ -179,7 +211,7 @@ ColumnLayout {
             Label { text: service.targetLabel; color: Theme.muted; Layout.fillWidth: true; font.pixelSize: 12; wrapMode: Text.WordWrap; elide: Text.ElideNone }
             ActionButton {
                 objectName: "ai-new-conversation"; text: "New conversation"
-                enabled: service.connected && !service.askBusy && !service.loadRequest
+                enabled: service.connected && !service.askBusy && !service.historyBusy && !service.loadRequest
                 hint: "Start a separate conversation without discarding your draft"
                 onClicked: service.newQuestion()
             }

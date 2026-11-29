@@ -17,7 +17,7 @@ QS = os.environ.get('ATELIER_QS_BINARY', shutil.which('qs') or 'qs')
 @unittest.skipUnless(os.environ.get('ATELIER_GUI_TESTS') == '1', 'opt-in: temporary AI panel')
 class AIGuiTest(unittest.TestCase):
     @contextmanager
-    def service_fixture(self, mode):
+    def service_fixture(self, mode, scale='1'):
         with tempfile.TemporaryDirectory() as directory, tempfile.TemporaryFile(mode='w+') as log:
             target = Path(directory) / 'atelier'
             shutil.copytree(CONFIG, target)
@@ -26,7 +26,7 @@ class AIGuiTest(unittest.TestCase):
             record = Path(directory) / 'requests.jsonl'
             process = subprocess.Popen([QS, '-p', str(target / 'test.qml'), '--no-color'],
                 stdout=log, stderr=subprocess.STDOUT, env=dict(os.environ,
-                    ATELIER_FAKE_AI_MODE=mode, ATELIER_FAKE_AI_RECORD=str(record)))
+                    QT_SCALE_FACTOR=scale, ATELIER_FAKE_AI_MODE=mode, ATELIER_FAKE_AI_RECORD=str(record)))
             try:
                 deadline = time.monotonic() + 8
                 while time.monotonic() < deadline:

@@ -14,6 +14,7 @@ CommandControls 1.0 CommandControls.qml
 FileService 1.0 FileService.qml
 AIService 1.0 AIService.qml
 AIPanel 1.0 AIPanel.qml
+AskHistoryPanel 1.0 AskHistoryPanel.qml
 UpdateService 1.0 UpdateService.qml
 UpdatePanel 1.0 UpdatePanel.qml
 BatteryService 1.0 BatteryService.qml

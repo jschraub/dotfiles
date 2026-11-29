@@ -78,7 +78,7 @@ async function watch() {
     emit("live-status", { state: "connecting" });
     try {
         for await (const event of client.event.subscribe({ signal: current.signal, types: [
-            "session.created", "session.renamed", "session.execution.started",
+            "session.created", "session.renamed", "session.archived", "session.unarchived", "session.deleted", "session.execution.started",
             "session.execution.succeeded", "session.execution.failed", "session.execution.interrupted",
             "permission.asked", "permission.replied", "form.created", "form.replied", "model.updated"
          ] })) {

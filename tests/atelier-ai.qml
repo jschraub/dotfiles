@@ -51,6 +51,12 @@ ShellRoot {
         property bool initialized: true
         property bool allowWeb: true
         property bool settingsAllowWeb: true
+        property int retentionDays: 0
+        property int settingsRetentionDays: 0
+        property var history: ({ items: [], more: false, limited: false, filter: "active", checkedAt: "" })
+        property var historyPlan: null
+        property bool historyBusy: false
+        property string restoreChatID: ""
         property bool pendingSubmit: false
         property bool moreSessions: false
         property bool attentionComplete: true
@@ -63,6 +69,9 @@ ShellRoot {
         }
         function refresh() { send("refresh"); }
         function startService() { send("start"); }
+        function openHistory() { send("history-list", { reset: true }); }
+        function cancelHistoryPlan() { historyPlan = null; }
+        function historyAction(action, extra) { send(action, extra); }
         function newQuestion() { send("new"); chat = { messages: [] }; }
         function interruptAsk() { send("cancel"); }
         function submitAsk() { if (!askBusy && draft.trim()) send("ask", { prompt: draft }); }

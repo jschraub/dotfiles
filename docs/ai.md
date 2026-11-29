@@ -61,7 +61,8 @@ in `$XDG_STATE_HOME/atelier/ai-settings.json` is:
 ```json
 {
   "model": null,
-  "allowWeb": true
+  "allowWeb": true,
+  "retentionDays": 0
 }
 ```
 
@@ -121,6 +122,41 @@ Metadata reads are bounded. A stalled bridge status request releases the UI
 after 45 seconds, preserving drafts and requiring explicit reconnection.
 Inference has no arbitrary short timeout. Interrupt remains explicit.
 
+### Managing Ask history
+
+Choose **History** or press **Alt+H** inside the AI panel.
+
+- Browse recent, archived or all Atelier Ask conversations. Filtering matches
+  titles/IDs in the loaded page, not message bodies. **Load older** reads another
+  page, up to 500 loaded entries. OpenCode remains the only conversation store.
+- **Open conversation** resumes it without sending a question. Highlighting a
+  row does not open it or submit anything.
+- **Archive / Restore** changes only the selected Ask session's archive flag.
+  Work and custom-policy sessions are not accepted by the management actions.
+- **Review deletion…** lists the exact title, ID and date before exposing the
+  permanent-delete button. Cancel or Esc leaves the conversation untouched.
+  There is no undo or mandatory backup.
+
+**Settings → Ask history retention** offers keep forever (the default), 7, 30
+or 90 days. Save the defaults, then use **Review old conversations…** in History.
+Saving never deletes or archives anything. Cleanup reviews at most ten old, idle
+conversations from the loaded view, excluding the current Ask conversation.
+It does not sweep unread pages or run in the background.
+
+Deletion reviews expire after five minutes and live only in bridge memory.
+Confirmation consumes the review token, rechecks the selected sessions and
+verifies removal with the API. Changed settings or sessions require a new review.
+Network failures and partial cleanup are not retried; refresh shows the actual
+remaining history. Reconnecting never replays deletion or archive requests.
+
+OpenCode's native delete operation is recursive. Atelier refuses sessions with
+children, active execution, changed permissions or uncertain ownership, checking
+again immediately before removal. The API has no atomic conditional-delete
+guard: avoid modifying the same session tree in another client during
+confirmation. Manage complex or concurrently changing trees in OpenCode.
+Deleting a session does not promise secure disk erasure or removal from provider
+logs and backups.
+
 ## Work
 
 `!work dotfiles` filters sessions by title or directory. Ask sessions are kept
@@ -165,6 +201,7 @@ independently on each machine.
 | Key | Action |
 | --- | --- |
 | Alt+A / Alt+W | Ask / Work |
+| Alt+H | Ask history |
 | Ctrl+Enter | Submit a question or send instructions to the selected Work session |
 | Ctrl+L | Focus the prompt/session filter |
 | Alt+R | Refresh metadata and the selected idle Ask conversation |
