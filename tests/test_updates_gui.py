@@ -29,11 +29,11 @@ class UpdatesGuiTest(unittest.TestCase):
     def test_worker_exit_does_not_replay_a_check_on_reconnect(self):
         self.exercise('1', 'stopped')
 
-    def test_ai_setup_button_uses_fixed_action_and_cannot_launch_twice(self):
-        self.exercise('1', 'setup-ai')
+    def test_whole_setup_action_reaudits_and_clears_actual_drift_without_replaying(self):
+        self.exercise('1', 'apply-setup')
 
-    def test_thunar_setup_button_uses_fixed_action_and_cannot_launch_twice(self):
-        self.exercise('1', 'setup-thunar')
+    def test_machine_settings_opens_without_launching_setup(self):
+        self.exercise('1', 'configure-setup')
 
     def exercise(self, scale, mode=''):
         with tempfile.TemporaryDirectory() as directory, tempfile.TemporaryFile(mode='w+') as log:
@@ -86,23 +86,37 @@ class UpdatesGuiTest(unittest.TestCase):
                     ipc('key', 'Alt+C')
                     self.assertEqual([json.loads(line)['action'] for line in record.read_text().splitlines()], ['status'])
                     return
-                if mode in ('setup-ai', 'setup-thunar'):
-                    self.assertTrue(any('not a' in text and ('audit' in text or 'drift' in text) for text in current['text']))
-                    ipc('focusControl', 'updates-' + mode)
-                    self.assertEqual(state()['focused'], 'updates-' + mode)
+                self.assertTrue(any('matrix' == text for text in current['text']))
+                self.assertTrue(any('Installed: 1.0.0-1; available: 1.1.0-1' in text for text in current['text']))
+                self.assertFalse(any('setup source changed' in text for text in current['text']))
+                if mode in ('apply-setup', 'configure-setup'):
+                    ipc('focusControl', 'updates-apply' if mode == 'apply-setup' else 'updates-profile')
                     ipc('key', 'Return')
+                    if mode == 'configure-setup':
+                        wait_for(lambda s: not s['busy'])
+                        actions = [json.loads(line)['action'] for line in record.read_text().splitlines()]
+                        self.assertEqual(actions.count('configure-setup'), 1)
+                        self.assertEqual(actions.count('apply-setup'), 0)
+                        return
                     wait_for(lambda s: s['terminal'] and not s['busy'])
                     ipc('key', 'Return')
+                    ipc('key', 'Alt+R')
+                    finished = wait_for(lambda s: not s['terminal'] and not s['busy']
+                        and not s['setup']['repair_items'])
+                    self.assertEqual(finished['setup']['counts']['DRIFT'], 0)
+                    self.assertTrue(any('Installed: 1.1.0-1; available: 1.1.0-1' in text
+                                        for text in finished['text']))
+                    self.assertFalse(any('not installed' in text for text in finished['text']))
                     actions = [json.loads(line)['action'] for line in record.read_text().splitlines()]
                     self.assertEqual(actions.count(mode), 1)
                     self.assertEqual(actions.count('update'), 0)
                     self.assertEqual(actions.count('check'), 0)
                     return
-                self.assertEqual(current['focused'], 'updates-check')
+                self.assertEqual(current['focused'], 'updates-apply')
                 ipc('key', 'Tab')
-                self.assertEqual(state()['focused'], 'updates-refresh')
+                self.assertEqual(state()['focused'], 'updates-update')
                 ipc('key', 'Shift+Tab')
-                self.assertEqual(state()['focused'], 'updates-check')
+                self.assertEqual(state()['focused'], 'updates-apply')
                 ipc('key', 'Alt+C')
                 if mode in ('check-failed', 'stopped'):
                     expected = 'Could not fetch' if mode == 'check-failed' else 'connection stopped'

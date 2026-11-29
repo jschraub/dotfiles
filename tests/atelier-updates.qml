@@ -38,6 +38,7 @@ ShellRoot {
             return JSON.stringify({
                 started: service.started, available: service.available, busy: service.busy,
                 terminal: service.terminalOpen, data: service.status, checked: service.checkedAt,
+                setup: service.setupAudit,
                 message: service.message, panel: fake.panel, text: collectText(panel),
                 focused: window.contentItem.Window.activeFocusItem
                     ? window.contentItem.Window.activeFocusItem.objectName : ""

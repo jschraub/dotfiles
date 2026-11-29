@@ -8,22 +8,26 @@ Open **Super+Space**, search **Desktop updates**, and press Enter. Or run:
 desktop-shell toggle updates
 ```
 
-- Opening the panel or **Refresh status** (`Alt+R`) reads cached metadata only.
-- **Check for updates** (`Alt+C`) explicitly fetches `origin`. It never pulls,
+- Opening the panel or **Reaudit setup** (`Alt+R`) audits installed state and
+  reads cached repository metadata. It never fetches or applies changes.
+- **Check for updates** (`Alt+C`) explicitly fetches `origin` and checks
+  Matrix Studio's package sources on machines where Matrix is selected. It never pulls,
   installs, deploys or writes a successful-deployment record. Git authentication
   is non-interactive and the fetch is bounded; failures are not retried.
 - **Review and update…** (`Alt+U`) opens a dedicated Ghostty window running
   the existing interactive updater. Review its plan and approve any package or
   root-owned authentication-file refresh there. Initial login/keyring migrations
-  and app removal are never part of this action.
-- The panel distinguishes the checkout, cached remote and last verified
-  deployment revisions. It shows incoming paths, missing dependencies, manual
-  setup follow-ups and the last recorded checks.
-- **Set up AI runtime** and **Apply Thunar settings** run those fixed setup
-  actions in Ghostty. There is no command to copy or type. Review and approve
-  prompts there. Setup shares the deployment lock, rechecks the checkout and
-  never removes apps. If relevant incoming sources have not been pulled yet,
-  update the checkout first; the setup button remains disabled until then.
+   and app removal are never part of this action. After the desktop updater
+   succeeds, it offers any cached Matrix Studio update for approval.
+- The panel separates current setup findings, cached incoming source changes,
+  and the historical updater verification record.
+- **Review and apply setup…** (`Alt+S`) opens the complete detected repair plan
+  in Ghostty. Existing setup handlers run only after approval. Refreshing the
+  existing native login/lock bundle and removing explicitly retired packages
+  each require separate approval. Removal uses `pacman -R`, never recursive
+  dependency cleanup. Unrelated packages and foreign configuration are kept.
+- **Machine settings…** (`Alt+M`) opens the account-local profile in the editor.
+  Save changes and reaudit. It does not install anything.
 - Local edits, conflicting profiles, unrelated history and concurrent updates
   are not overridden. The backend revalidates before launching the terminal.
 
@@ -32,16 +36,72 @@ Only an open update terminal or active deployment triggers periodic cached
 status reads while the panel is visible. Disconnects never replay actions.
 Closing the panel does not terminate an update terminal.
 
-Setup options are not drift warnings. A source-change notice means relevant
-files changed in the checkout or cached incoming update. It does not prove that
-the installed configuration is wrong. Optional setup buttons remain available
-for explicit installation/reapplication even when no source change is pending.
-An audit's `DRIFT` result or a specific missing-dependency warning is evidence
-of a machine-local mismatch. Setup does not advance the verified-deployment
-record; run the normal reviewed update/audit flow to obtain that verification.
+`atelier-profiles.json` defines shared defaults and machine overrides.
+`$XDG_CONFIG_HOME/atelier/machine.json` (normally `~/.config/atelier/machine.json`)
+overrides component choices and the explicit retired-package list for this account:
 
-After completion, read the verified deployment record in the panel. A Ghostty
-exit code is not treated as proof of success. The terminal keeps the updater's
+```json
+{
+  "version": 1,
+  "machine": "mini-mecha",
+  "components": { "matrix": true, "gaming": false }
+}
+```
+
+Every setup registry item has a choice. `true` requires and audits the component,
+including when it has never been installed. `false` leaves it unselected, without
+removing it. `"preserve"` audits an existing selection without opting into new
+authentication policies or optional integrations. Conflicting hostname, profile
+and installed machine links block setup instead of switching machines.
+
+Findings are `DRIFT` or `UNKNOWN`. Unknown checks remain unverified and do not
+trigger blind reinstallation. Successful commands and source-content receipts
+do not establish setup health. A fresh audit must confirm a repair. Hardware,
+TPM recovery and other machine-local checks remain explicit verification work.
+
+## Matrix Studio updates
+
+Matrix Studio is required on `mini-mecha`, not `oki-mecha`. **Check for updates**
+queries `jschraub/fw16-ledmatrix`'s latest stable GitHub release and the
+`fw16-ledmatrix` AUR package. A newer version or package revision flags `DRIFT`
+even if the currently installed files match. **Review and update…** or
+**Review and apply setup…** installs the reviewed update. A fresh package query
+must confirm it before the finding clears.
+
+`"matrix_source": "auto"` selects the newest stable package, preferring AUR on
+equal versions. A lagging AUR recipe does not hold back a newer signed GitHub
+release. Set `"matrix_source": "aur"` or `"github"` in machine settings to pin a
+source. Changed source preferences require another explicit check. Opening or
+reauditing the panel never contacts either source.
+
+GitHub packages require SHA256 and a valid detached signature from pinned primary
+key `E690112A479B5E66E2871D0B0BC74A502CD91654`. Verification uses an isolated GPG
+keyring. First-time pacman key import/trust requires separate approval. Key
+rotation, invalid signatures and mismatched package identities block installation.
+GitHub access uses the existing authenticated `gh` CLI.
+
+AUR updates use interactive `yay -S --needed -- fw16-ledmatrix`, with separate
+approval to review/build community-maintained code. No `--noconfirm`, blanket
+upgrade or forced fallback is used. Version/maintainer/upstream changes since the
+check require another review. Pacman's signature policy is never disabled.
+Neither path starts/restarts daemons, migrates prototype ownership or downgrades
+a newer installed package. Running processes keep their current binaries until
+explicitly restarted. Stop/close Matrix processes before upgrading when required
+by the upstream package guide.
+
+A reviewed local artifact remains an override:
+`"matrix_package": {"path": "/absolute/package.pkg.tar.zst",
+"sha256": "<64 lowercase hex characters>"}`. This disables remote Matrix checks.
+The obsolete upstream `install.sh` is never used by the setup plan.
+
+## Update policy
+
+Favor the newest stable releases and fix forward. Snapshots, backup creation and
+rollback plans are not prerequisites for updates. Existing installer preservation
+of foreign files, credentials and machine-specific configuration remains intact.
+Privileged changes, removals and security-policy changes still require approval.
+
+The terminal keeps the updater's
 output visible until Enter is pressed. If updated updater code asks for a rerun,
 close that terminal and select **Review and update…** again.
 No failed deployment or cancelled approval advances the success record.

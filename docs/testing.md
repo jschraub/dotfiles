@@ -58,7 +58,17 @@ Coverage includes:
 - A stopped AI bridge and an unavailable OpenCode service.
 - Desktop update panel at 1×, 1.5× and 2×: opening without a fetch, explicit
   checks, reviewed terminal handoff, keyboard navigation, blocked local edits,
-  visible fetch failure, fixed AI/Thunar setup actions, and reconnects without replay.
+  visible fetch failure, the combined setup action, machine settings, and
+  reconnects without replay.
+- Fresh audit findings clear only after the fixture's actual state changes.
+  The core setup-manager tests cover missing required components, profile
+  differences, local overrides, unknown checks, separate package-removal
+  approval, protected authentication policies, failed installers, changed
+  preferences during review and Matrix package checksum failure.
+- Matrix release tests cover package revisions, AUR/GitHub source selection,
+  downgrade prevention, explicit signing-key trust, changed AUR metadata and
+  failed checks. An isolated generated GPG key verifies a real fixture signature
+  and rejects tampering. No package installation or host keyring changes occur.
 - Workspace shortcut tabs and text contrast.
 
 Native PanelWindow tests need a Wayland compositor. They are not silently

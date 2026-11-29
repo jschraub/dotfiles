@@ -44,6 +44,12 @@ SCRIPTS = {
 MANUAL = ('setup-thunar.sh', 'scripts/configure_thunar.py', 'thunar/', 'scripts/setup_atelier_ai.py', 'atelier-ai/', 'setup-tty.sh', 'setup-cloudflare-skills.sh',
           'setup-mattpocock-skills.sh', 'install-', 'pam-setup/', 'upall-setup/',
           'matrix-setup/', 'scripts/setup-atelier-access.sh', 'scripts/cleanup-atelier.sh')
+SETUP_ACTIONS = {
+    'setup-ai': dict(title='Set up AI runtime', prefixes=('atelier-ai/', 'scripts/setup_atelier_ai.py'),
+                     command='./setup.sh ai', reason='AI setup source changed. This is not a configuration audit.'),
+    'setup-thunar': dict(title='Apply Thunar settings', prefixes=('thunar/', 'setup-thunar.sh', 'scripts/configure_thunar.py'),
+                         command='./setup.sh thunar', reason='File-manager setup source changed. This is not a configuration audit.'),
+}
 
 
 class UpdateError(RuntimeError):
@@ -141,6 +147,63 @@ class Updater:
         base = Path(os.environ.get('XDG_STATE_HOME') or self.home / '.local/state')
         key = hashlib.sha256(str(self.root).encode()).hexdigest()[:16]
         return base / 'atelier/updates' / f'{machine}-{key}.json'
+
+    def setup_state_path(self, machine):
+        path = self.state_path(machine)
+        return path.with_name(path.stem + '.setups.json')
+
+    def setup_source_digest(self, action):
+        if action not in SETUP_ACTIONS:
+            raise UpdateError('Unsupported setup action.')
+        sources = (*SETUP_ACTIONS[action]['prefixes'], 'setup.sh')
+        if action == 'setup-thunar':
+            sources += ('scripts/apply_theme.py', 'scripts/render_theme.py', 'theme/')
+        files = self.git('ls-files', '-z', '--', *sources).split('\0')
+        digest = hashlib.sha256()
+        for name in sorted(filter(None, files)):
+            file = self.root / name
+            content = os.readlink(file).encode() if file.is_symlink() else file.read_bytes()
+            digest.update(name.encode() + b'\0' + str(len(content)).encode() + b'\0' + content)
+        return digest.hexdigest()
+
+    def setup_completions(self, machine):
+        path = self.setup_state_path(machine)
+        if path.is_symlink():
+            raise UpdateError(f'Setup completion record is a symlink: {path}. It was not overwritten.')
+        if not path.exists():
+            return {}
+        try:
+            data = json.loads(path.read_text())
+            if (data['version'] != 1 or data['machine'] != machine or data['checkout'] != str(self.root)
+                    or not isinstance(data['actions'], dict)):
+                raise ValueError()
+            for action, receipt in data['actions'].items():
+                if (action not in SETUP_ACTIONS or not isinstance(receipt, dict)
+                        or not isinstance(receipt.get('digest'), str) or len(receipt['digest']) != 64
+                        or any(c not in '0123456789abcdef' for c in receipt['digest'])
+                        or not isinstance(receipt.get('completed_at'), str)):
+                    raise ValueError()
+            return data['actions']
+        except (ValueError, KeyError, TypeError):
+            raise UpdateError(f'Invalid setup completion record: {path}. It was not overwritten.') from None
+
+    def record_setup_success(self, machine, action, expected_digest):
+        # Called only after a zero exit status, while the terminal holds the update lock.
+        self.preflight(machine)
+        if self.setup_source_digest(action) != expected_digest:
+            raise UpdateError('Setup sources changed during installation. Completion was not recorded.')
+        actions = self.setup_completions(machine)
+        actions[action] = dict(digest=expected_digest, completed_at=datetime.now(timezone.utc).isoformat())
+        path = self.setup_state_path(machine)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        descriptor, temporary = tempfile.mkstemp(prefix='.setup-', dir=path.parent)
+        try:
+            with os.fdopen(descriptor, 'w') as output:
+                json.dump(dict(version=1, machine=machine, checkout=str(self.root), actions=actions), output, indent=2)
+                output.write('\n')
+            os.replace(temporary, path)
+        finally:
+            Path(temporary).unlink(missing_ok=True)
 
     def baseline(self, machine):
         path = self.state_path(machine)
@@ -307,19 +370,33 @@ class Updater:
         except (UpdateError, OSError, ValueError) as error:
             status['blockers'].append(str(error))
         changed = set(status['incoming_changes'] + status['local_changes'])
-        for action, title, prefixes, command, reason in (
-            ('setup-ai', 'Set up AI runtime', ('atelier-ai/', 'scripts/setup_atelier_ai.py'), './setup.sh ai', 'AI setup source changed. This is not a configuration audit.'),
-            ('setup-thunar', 'Apply Thunar settings', ('thunar/', 'setup-thunar.sh', 'scripts/configure_thunar.py'), './setup.sh thunar', 'File-manager setup source changed. This is not a configuration audit.'),
-        ):
+        completions = {}
+        try:
+            if status['machine']:
+                completions = self.setup_completions(status['machine'])
+        except (UpdateError, OSError) as error:
+            status['blockers'].append(str(error))
+            status['can_update'] = False
+        completed_prefixes = []
+        for action, spec in SETUP_ACTIONS.items():
+            prefixes = spec['prefixes']
             paths = sorted(path for path in changed if path.startswith(prefixes))
             ready = not any(path == 'setup.sh' or path.startswith(prefixes) for path in status['incoming_changes'])
-            option = dict(id=action, title=title, command=command,
-                          reason=reason if paths else 'Optional setup, not a drift warning. Install or reapply these settings from this checkout.',
-                          paths=paths, ready=ready)
+            receipt = completions.get(action)
+            completed = bool(receipt and ready and receipt['digest'] == self.setup_source_digest(action))
+            pending = not completed and bool(paths or receipt)
+            if completed:
+                completed_prefixes.extend(prefixes)
+            option = dict(id=action, title=spec['title'], command=spec['command'],
+                          reason=spec['reason'] if pending else 'Optional setup, not a drift warning. Install or reapply these settings from this checkout.',
+                          paths=paths, ready=ready, pending=pending, completed=completed,
+                          completed_at=receipt['completed_at'] if completed else None)
             status['setup_options'].append(option)
-            if paths:
+            if pending:
                 status['manual_steps'].append(option)
-        status['manual_review'] = sorted(path for path in changed if path.startswith(MANUAL) or path.endswith('/fish_plugins'))
+        status['manual_review'] = sorted(path for path in changed
+            if (path.startswith(MANUAL) or path.endswith('/fish_plugins'))
+            and not path.startswith(tuple(completed_prefixes)))
         status['verified_current_checkout'] = bool(status['last_verified_revision'] == revision and not status['blockers'])
         return status
 
@@ -446,19 +523,39 @@ class Updater:
 
 class UpdateController:
     """UI boundary: cached reads, explicit fetch, and a reviewed terminal handoff."""
-    def __init__(self, updater, spawn=subprocess.Popen):
+    def __init__(self, updater, spawn=subprocess.Popen, setup_manager=None):
         self.updater = updater
         self.updater.non_interactive = True
         self.spawn = spawn
         self.terminal = None
         self.checked_at = None
+        if setup_manager is None:
+            from desktop_setup import SetupManager
+            setup_manager = SetupManager(root=updater.root, home=updater.home,
+                                         system=updater.system, hostname=updater.hostname)
+        self.setup_manager = setup_manager
+        self.setup_audit = None
 
     def snapshot(self, message=""):
         active = self.terminal is not None and self.terminal.poll() is None
         if self.terminal is not None and not active:
             self.terminal = None
             message = message or "Update terminal closed. Check the verified deployment below; terminal exit alone does not prove success."
-        return dict(status=self.updater.status(), checked_at=self.checked_at,
+        status = self.updater.status()
+        if not active and not status['update_active']:
+            from desktop_setup import SetupError
+            try:
+                self.setup_audit = dict(available=True, **self.setup_manager.inspect())
+                try:
+                    self.setup_manager.validate_checkout()
+                    self.setup_audit['can_apply'] = bool(self.setup_audit['repair_items'] or self.setup_audit['retired_installed']
+                                                        or self.setup_audit.get('native_refresh'))
+                except SetupError as error:
+                    self.setup_audit.update(can_apply=False, apply_blocker=str(error))
+            except (SetupError, OSError) as error:
+                self.setup_audit = dict(available=False, can_apply=False, error=str(error))
+        return dict(status=status, setup_audit=self.setup_audit or dict(available=False, can_apply=False,
+                    error='An update is active. Reaudit after it finishes.'), checked_at=self.checked_at,
                     terminal_active=active, message=message)
 
     def handle(self, action):
@@ -474,7 +571,44 @@ class UpdateController:
                 except (UpdateError, subprocess.TimeoutExpired):
                     raise UpdateError('Could not fetch origin/main. Check network or Git authentication in a terminal. Nothing was installed or retried.') from None
             self.checked_at = datetime.now(timezone.utc).isoformat()
-            return self.snapshot("Fetched origin/main. Nothing was installed.")
+            from desktop_setup import SetupError
+            from matrix_releases import ReleaseError
+            message = "Fetched origin/main. Nothing was installed."
+            try:
+                release = self.setup_manager.check_updates()
+                if release:
+                    message += " Checked Matrix Studio package updates."
+            except (SetupError, ReleaseError, OSError) as error:
+                message += " Matrix Studio check: " + str(error)
+            return self.snapshot(message)
+        if action == 'configure-setup':
+            from desktop_setup import SetupError
+            try:
+                profile = self.setup_manager.configure()
+            except SetupError as error:
+                raise UpdateError(str(error)) from None
+            self.spawn([str(self.updater.root / 'editor/.local/bin/desktop-editor'), str(profile)],
+                       cwd=self.updater.root, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                       stderr=subprocess.DEVNULL, start_new_session=True)
+            return self.snapshot('Machine preferences opened. Save, then refresh the setup audit.')
+        if action == 'apply-setup':
+            from desktop_setup import SetupError
+            if self.terminal is not None and self.terminal.poll() is None:
+                raise UpdateError('An update terminal is already open. Complete or close it first.')
+            try:
+                machine, _ = self.setup_manager.validate_checkout()
+                audit = self.setup_manager.inspect()
+                if not audit['repair_items'] and not audit['retired_installed'] and not audit.get('native_refresh'):
+                    raise SetupError('No automatic repairs are currently indicated. Review any unknown or protected-policy findings.')
+            except SetupError as error:
+                raise UpdateError(str(error)) from None
+            with update_lock(self.updater.state_path(machine)):
+                self.terminal = self.spawn([
+                    'ghostty', '--gtk-single-instance=false', '-e', sys.executable, '-B',
+                    str(self.updater.root / 'scripts/run_desktop_update.py'), '--action', 'apply-setup'
+                ], cwd=self.updater.root, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL, start_new_session=True)
+            return self.snapshot('Setup review opened. Package removals need separate approval; health will be determined by a fresh audit.')
         if action in ('update', 'setup-ai', 'setup-thunar'):
             if self.terminal is not None and self.terminal.poll() is None:
                 raise UpdateError('An update terminal is already open. Complete or close it first.')

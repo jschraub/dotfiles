@@ -10,6 +10,7 @@ QtObject {
     property bool opened: false
     property bool terminalOpen: false
     property var status: ({})
+    property var setupAudit: ({ available: false, can_apply: false })
     property string checkedAt: ""
     property string message: ""
     property int sequence: 0
@@ -27,11 +28,14 @@ QtObject {
     function check() { request("check"); }
     function update() { request("update"); }
     function setup(action) { if (["setup-ai", "setup-thunar"].includes(action)) request(action); }
+    function applySetup() { request("apply-setup"); }
+    function configureSetup() { request("configure-setup"); }
     function request(action) {
-        if (!started || busy || !["status", "check", "update", "setup-ai", "setup-thunar"].includes(action)) return;
+        if (!started || busy || !["status", "check", "update", "setup-ai", "setup-thunar", "apply-setup", "configure-setup"].includes(action)) return;
         if (action !== "status" && (!available || terminalOpen || status.update_active)) return;
         if (action === "check" && !status.can_check) return;
         if (action === "update" && !status.can_update) return;
+        if (action === "apply-setup" && !setupAudit.can_apply) return;
         if (action.startsWith("setup-") && (!status.can_update
                 || !(status.setup_options || []).some(step => step.id === action && step.ready))) return;
         message = ""; busy = true; pending = ++sequence;
@@ -50,6 +54,8 @@ QtObject {
             if (!reply.data || !reply.data.status || typeof reply.data.status !== "object"
                     || Array.isArray(reply.data.status)) throw new Error("Invalid status");
             status = reply.data.status;
+            setupAudit = reply.data.setup_audit || { available: false, can_apply: false,
+                error: "The running updater does not support machine-profile audits. Reload Atelier to load the updated helper." };
             terminalOpen = !!reply.data.terminal_active;
             checkedAt = reply.data.checked_at || "";
             available = true;

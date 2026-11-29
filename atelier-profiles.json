@@ -1,0 +1,39 @@
+{
+  "version": 1,
+  "defaults": {
+    "components": {
+      "hyprland": true,
+      "quickshell": true,
+      "ai": true,
+      "access": "preserve",
+      "keyring": "preserve",
+      "ghostty": true,
+      "fish": true,
+      "thunar": true,
+      "gaming": false,
+      "backgrounds": true,
+      "avatars": true,
+      "zed": true,
+      "opencode": true,
+      "theme": true,
+      "casting": "preserve",
+      "cloudflare-skills": "preserve",
+      "mattpocock-skills": "preserve",
+      "matrix": false,
+      "greetd": "preserve",
+      "tty": "preserve",
+      "pam": "preserve",
+      "upall": "preserve"
+    },
+    "retired_packages": [
+      "nautilus", "dolphin", "waybar", "swaync", "wofi", "wlogout",
+      "fuzzel", "hyprpaper", "polkit-gnome"
+    ],
+    "matrix_package": null,
+    "matrix_source": "auto"
+  },
+  "machines": {
+    "mini-mecha": { "components": { "matrix": true } },
+    "oki-mecha": { "components": { "matrix": false } }
+  }
+}

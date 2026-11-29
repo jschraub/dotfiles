@@ -5,6 +5,7 @@ import io
 import json
 import os
 from pathlib import Path
+import runpy
 import shutil
 import subprocess
 import sys
@@ -15,6 +16,7 @@ from unittest.mock import Mock, patch
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'scripts'))
 import update_desktop as update
+import desktop_setup
 sys.path.pop(0)
 
 
@@ -235,6 +237,88 @@ class DesktopUpdateTest(unittest.TestCase):
         with self.assertRaisesRegex(update.UpdateError, 'already open'):
             ui.handle('setup-thunar')
         self.assertEqual(spawn.call_count, 1)
+
+    def run_setup_terminal(self, action, exit_code=0, change_source=False):
+        helper = self.root / 'scripts/run_desktop_update.py'
+        helper.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(ROOT / 'scripts/run_desktop_update.py', helper)
+        setup = self.root / 'setup.sh'
+        original = setup.read_text()
+        # Only direct setup invocations are stubbed. Registry sourcing is real.
+        setup.write_text(
+            '#!/usr/bin/env bash\n'
+            'if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then '
+            + ('printf "changed during setup\\n" > atelier-ai/client.mjs; ' if change_source else '')
+            + 'exit '
+            + str(exit_code) + '; fi\n' + original)
+        setup.chmod(0o700)
+        self.commit('setup terminal fixture')
+        self.git('push', 'origin', 'main')
+        self.seed_state()
+        source = self.root / ('atelier-ai/client.mjs' if action == 'setup-ai' else 'thunar/preferences.json')
+        source.parent.mkdir(parents=True, exist_ok=True)
+        source.write_text('changed setup source\n')
+        self.commit('changed setup source')
+        self.git('push', 'origin', 'main')
+        before = self.updater.state_path('mini-mecha').read_bytes()
+        with patch.dict(sys.modules, update_desktop=update), \
+                patch.object(update, 'Updater', return_value=self.updater), \
+                patch.object(sys, 'argv', [str(helper), '--action', action]), \
+                patch('builtins.input', return_value=''):
+            runpy.run_path(str(helper), run_name='__main__')
+        self.assertEqual(self.updater.state_path('mini-mecha').read_bytes(), before,
+                         'Individual setup must not advance the verified desktop record')
+        return source
+
+    def test_successful_setup_clears_its_source_notice_without_advancing_desktop_verification(self):
+        self.run_setup_terminal('setup-ai')
+        status = self.updater.status()
+        self.assertFalse(any(step['id'] == 'setup-ai' for step in status['manual_steps']))
+        option = next(step for step in status['setup_options'] if step['id'] == 'setup-ai')
+        self.assertIn('Optional setup', option['reason'])
+        self.assertNotIn('atelier-ai/client.mjs', status['manual_review'])
+
+    def test_setup_completion_survives_unrelated_commits_but_new_sources_restore_notice(self):
+        source = self.run_setup_terminal('setup-ai')
+        (self.root / 'notes.txt').write_text('unrelated change\n')
+        self.commit('unrelated change')
+        self.git('push', 'origin', 'main')
+        self.assertFalse(any(step['id'] == 'setup-ai' for step in self.updater.status()['manual_steps']))
+        source.write_text('new setup version\n')
+        self.commit('new setup source')
+        self.git('push', 'origin', 'main')
+        self.assertTrue(any(step['id'] == 'setup-ai' for step in self.updater.status()['manual_steps']))
+
+    def test_failed_or_cancelled_setup_does_not_clear_notice(self):
+        self.run_setup_terminal('setup-ai', exit_code=130)
+        self.assertFalse(self.updater.setup_state_path('mini-mecha').exists())
+        self.assertTrue(any(step['id'] == 'setup-ai' for step in self.updater.status()['manual_steps']))
+
+    def test_thunar_completion_does_not_clear_ai_followups(self):
+        self.run_setup_terminal('setup-thunar')
+        source = self.root / 'atelier-ai/client.mjs'
+        source.parent.mkdir(parents=True, exist_ok=True)
+        source.write_text('pending AI setup\n')
+        self.commit('pending AI setup')
+        self.git('push', 'origin', 'main')
+        status = self.updater.status()
+        self.assertEqual([step['id'] for step in status['manual_steps']], ['setup-ai'])
+        self.assertNotIn('thunar/preferences.json', status['manual_review'])
+        self.assertIn('atelier-ai/client.mjs', status['manual_review'])
+
+    def test_corrupt_setup_receipt_is_preserved_and_never_claims_completion(self):
+        self.run_setup_terminal('setup-ai')
+        receipt = self.updater.setup_state_path('mini-mecha')
+        receipt.write_text('invalid receipt')
+        status = self.updater.status()
+        self.assertFalse(status['can_update'])
+        self.assertTrue(any('Invalid setup completion record' in reason for reason in status['blockers']))
+        self.assertEqual(receipt.read_text(), 'invalid receipt')
+
+    def test_setup_source_change_during_installation_does_not_create_completion(self):
+        self.run_setup_terminal('setup-ai', change_source=True)
+        self.assertFalse(self.updater.setup_state_path('mini-mecha').exists())
+        self.assertIn('atelier-ai/client.mjs', self.git('status', '--porcelain'))
 
     def test_ui_update_revalidates_local_edits_instead_of_trusting_cached_status(self):
         spawn = Mock()

@@ -8,6 +8,7 @@ ColumnLayout {
     readonly property var service: shell.updateService
     readonly property var status: service.status || {}
     readonly property var remote: status.remote || {}
+    readonly property var setup: service.setupAudit || {}
     readonly property bool idle: service.started && service.available && !service.busy
     readonly property bool updating: service.terminalOpen || !!status.update_active
     property bool waitingForFocus: true
@@ -15,27 +16,30 @@ ColumnLayout {
     spacing: 12
     function revision(value) { return value ? value.slice(0, 12) : "Unknown"; }
     function focusInitial() {
-        if (checkButton.enabled) { checkButton.forceActiveFocus(Qt.TabFocusReason); waitingForFocus = false; }
+        if (applyButton.enabled) { applyButton.forceActiveFocus(Qt.TabFocusReason); waitingForFocus = false; }
+        else if (checkButton.enabled) { checkButton.forceActiveFocus(Qt.TabFocusReason); waitingForFocus = false; }
         else if (refreshButton.enabled) { refreshButton.forceActiveFocus(Qt.TabFocusReason); waitingForFocus = false; }
     }
     Shortcut { sequence: "Alt+C"; enabled: checkButton.enabled; autoRepeat: false; onActivated: service.check() }
     Shortcut { sequence: "Alt+U"; enabled: updateButton.enabled; autoRepeat: false; onActivated: service.update() }
     Shortcut { sequence: "Alt+R"; enabled: refreshButton.enabled; autoRepeat: false; onActivated: service.refresh() }
+    Shortcut { sequence: "Alt+S"; enabled: applyButton.enabled; autoRepeat: false; onActivated: service.applySetup() }
+    Shortcut { sequence: "Alt+M"; enabled: profileButton.enabled; autoRepeat: false; onActivated: service.configureSetup() }
     RowLayout {
         Layout.fillWidth: true
         CommandIcon { name: "software-update-available"; color: Theme.accent; Layout.preferredWidth: 26; Layout.preferredHeight: 26 }
-        Label { text: "Desktop updates"; font.pixelSize: 20; font.weight: Font.Medium; Layout.fillWidth: true }
-        Label { text: status.machine || ""; color: Theme.muted }
+        Label { text: "Dotfiles setup and updates"; font.pixelSize: 20; font.weight: Font.Medium; Layout.fillWidth: true }
+        Label { text: setup.machine || status.machine || ""; color: Theme.muted }
     }
     Label {
-        text: "Cached status only. Opening this panel never fetches or installs."
+        text: "Read-only setup audit and cached repository status. Opening never fetches, installs or removes."
         color: Theme.muted; wrapMode: Text.WordWrap; elide: Text.ElideNone; Layout.fillWidth: true
     }
     GridLayout {
         Layout.fillWidth: true; columns: 2; columnSpacing: 18; rowSpacing: 8
         Label { text: "Checkout revision"; color: Theme.muted }
         Label { text: root.revision(status.checkout_revision); font.family: Theme.mono; Layout.fillWidth: true }
-        Label { text: "Last verified deployment"; color: Theme.muted }
+        Label { text: "Last updater verification"; color: Theme.muted }
         Label {
             text: status.last_verified_revision ? root.revision(status.last_verified_revision)
                 : status.last_verified_checked ? "Not yet recorded" : "Unknown until status can be inspected"
@@ -79,47 +83,74 @@ ColumnLayout {
                 color: Theme.accent; Layout.fillWidth: true; wrapMode: Text.WordWrap; elide: Text.ElideNone
             }
             Label {
-                text: "Refresh scope\n" + ((status.refresh || []).join(", ") || "No changes identified in the current checkout")
+                text: !setup.available ? (setup.error || "Inspecting the current setup…")
+                    : "Current setup audit\n" + ((setup.counts || {}).OK || 0) + " matching checks   "
+                      + ((setup.counts || {}).DRIFT || 0) + " drift   "
+                      + ((setup.counts || {}).UNKNOWN || 0) + " unverified"
+                color: !setup.available || (setup.counts || {}).DRIFT ? Theme.accent : Theme.text
                 Layout.fillWidth: true; wrapMode: Text.WordWrap; elide: Text.ElideNone
             }
             Label {
-                visible: (status.incoming_changes || []).length > 0
-                text: "Cached incoming changes\n" + (status.incoming_changes || []).join("\n")
-                color: Theme.muted; font.pixelSize: 12; Layout.fillWidth: true; wrapMode: Text.WrapAnywhere; elide: Text.ElideNone
+                visible: !!setup.checked_at
+                text: "Audited now against this checkout, not completion receipts.\n" + (setup.checked_at || "")
+                color: Theme.muted; font.pixelSize: 12; Layout.fillWidth: true; wrapMode: Text.WordWrap; elide: Text.ElideNone
             }
             Repeater {
-                model: status.setup_options || []
-                ColumnLayout {
+                model: setup.components || []
+                RowLayout {
                     required property var modelData
-                    id: setupStep
-                    Layout.fillWidth: true; spacing: 6
+                    id: componentRow
+                    Layout.fillWidth: true
+                    Label { text: componentRow.modelData.id; Layout.fillWidth: true }
+                    Label { text: componentRow.modelData.mode === "preserve" ? "Preserve selection" : componentRow.modelData.required ? "Required" : "Not selected"; color: Theme.muted; font.pixelSize: 12 }
                     Label {
-                        text: setupStep.modelData.reason
-                        color: Theme.accent; Layout.fillWidth: true; wrapMode: Text.WordWrap; elide: Text.ElideNone
-                    }
-                    ActionButton {
-                        objectName: "updates-" + (setupStep.modelData.id || "unsupported-step")
-                        text: setupStep.modelData.title || "Setup unavailable"
-                        enabled: root.idle && !root.updating && !!status.can_update && !!setupStep.modelData.ready
-                        onClicked: service.setup(setupStep.modelData.id)
-                    }
-                    Label {
-                        text: setupStep.modelData.ready
-                            ? "Opens a terminal for setup and approval. It does not remove apps."
-                            : "Update the checkout first to make this setup available."
-                        color: Theme.muted; font.pixelSize: 12; Layout.fillWidth: true
-                        wrapMode: Text.WordWrap; elide: Text.ElideNone
+                        text: componentRow.modelData.state === "NOT_APPLICABLE" ? "Not applicable" : componentRow.modelData.state
+                        color: componentRow.modelData.state === "OK" ? Theme.good : componentRow.modelData.state === "DRIFT" ? Theme.dangerText : Theme.muted
                     }
                 }
             }
             Label {
-                visible: (status.manual_review || []).length > 0
-                text: "Manual review required\n" + (status.manual_review || []).join("\n")
+                visible: !!setup.matrix_update
+                text: "Matrix Studio\n" + ((setup.matrix_update || {}).detail || "")
+                color: (setup.matrix_update || {}).state === "DRIFT" ? Theme.accent : Theme.muted
+                Layout.fillWidth: true; wrapMode: Text.WordWrap; elide: Text.ElideNone
+            }
+            Label {
+                visible: !!setup.apply_blocker
+                text: setup.apply_blocker || ""
+                color: Theme.dangerText; Layout.fillWidth: true; wrapMode: Text.WordWrap; elide: Text.ElideNone
+            }
+            Label {
+                visible: !!setup.available
+                text: (setup.retired_installed || []).length + " explicitly retired packages detected. Unrelated installed apps are kept."
+                color: (setup.retired_installed || []).length ? Theme.accent : Theme.muted
+                Layout.fillWidth: true; wrapMode: Text.WordWrap; elide: Text.ElideNone
+            }
+            Repeater {
+                model: (setup.findings || []).filter(f => f.state !== "OK")
+                Label {
+                    required property var modelData
+                    text: modelData.state + "   " + modelData.component + "\n" + modelData.label
+                        + (modelData.detail ? "\n" + modelData.detail : "")
+                    color: modelData.state === "DRIFT" ? Theme.dangerText : Theme.muted
+                    font.pixelSize: 12; Layout.fillWidth: true; wrapMode: Text.WrapAnywhere; elide: Text.ElideNone
+                }
+            }
+            Repeater {
+                model: setup.manual || []
+                Label {
+                    required property var modelData
+                    text: "Separate review   " + modelData.id + "\n" + modelData.reason
+                    color: Theme.accent; Layout.fillWidth: true; wrapMode: Text.WordWrap; elide: Text.ElideNone
+                }
+            }
+            Label {
+                visible: (status.incoming_changes || []).length > 0
+                text: "Cached incoming source changes (not setup findings)\n" + (status.incoming_changes || []).join("\n")
                 color: Theme.muted; font.pixelSize: 12; Layout.fillWidth: true; wrapMode: Text.WrapAnywhere; elide: Text.ElideNone
             }
             Label {
-                text: "Last recorded checks\n" + (Object.keys(status.checks || {}).map(key =>
-                    key.replace(/_/g, " ") + ": " + status.checks[key]).join("\n") || "No detailed check record available")
+                text: "Machine preferences\n" + (setup.profile || "Profile could not be loaded")
                 color: Theme.muted; font.pixelSize: 12; Layout.fillWidth: true; wrapMode: Text.WordWrap; elide: Text.ElideNone
             }
         }
@@ -144,9 +175,26 @@ ColumnLayout {
         Item { Layout.fillWidth: true }
         ActionButton {
             id: refreshButton
-            objectName: "updates-refresh"; text: "Refresh status"; enabled: !service.busy
+            objectName: "updates-refresh"; text: "Reaudit setup"; enabled: !service.busy
             onClicked: service.refresh()
         }
+        ActionButton {
+            id: profileButton
+            objectName: "updates-profile"; text: "Machine settings…"; enabled: root.idle && !root.updating
+            onClicked: service.configureSetup()
+        }
+    }
+    RowLayout {
+        Layout.fillWidth: true
+        ActionButton {
+            id: applyButton
+            objectName: "updates-apply"; text: "Review and apply setup…"
+            enabled: root.idle && !root.updating && !!setup.can_apply
+            onClicked: service.applySetup()
+            onEnabledChanged: if (enabled && root.waitingForFocus) Qt.callLater(root.focusInitial)
+        }
+        Label { text: "Alt+S"; color: Theme.good; font.pixelSize: 11 }
+        Item { Layout.fillWidth: true }
         ActionButton {
             id: updateButton
             objectName: "updates-update"; text: "Review and update…"
@@ -155,7 +203,7 @@ ColumnLayout {
         }
     }
     Label {
-        text: "Alt+R  Refresh cached status     Alt+U  Review/update in Ghostty\nNo unattended sudo, login/keyring migration, app removal, logout or reboot."
+        text: "Alt+R  Reaudit   Alt+S  Apply setup   Alt+M  Machine settings   Alt+U  Update checkout\nRepairs are reviewed in Ghostty. Retired-package removal needs separate approval. No automatic authentication migration."
         color: Theme.muted; font.pixelSize: 11
         Layout.fillWidth: true; wrapMode: Text.WordWrap; elide: Text.ElideNone
     }
