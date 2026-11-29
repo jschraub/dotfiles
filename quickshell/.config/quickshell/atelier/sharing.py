@@ -22,6 +22,9 @@ LIMIT = 64 * 1024
 ENCODERS = ('auto', 'nvenc', 'vaapi', 'none')
 RESOLUTIONS = ('1280x720', '1920x1080', 'max')
 PLUGINS = ('pipewiresrc', 'pulsesrc', 'vapostproc', 'nvh264enc', 'vulkanh264enc', 'vah264enc', 'x264enc')
+SENDER_FLAGS = frozenset(('daemonize', 'socket', 'cred-backend', 'hwaccel', 'resolution', 'fps',
+                          'video-codec', 'port-range', 'audio-source', 'no-audio', 'device-id'))
+STATES = ('idle', 'discovering', 'connecting', 'streaming', 'pin_required')
 
 
 class SharingError(ValueError):
@@ -60,12 +63,38 @@ def capabilities():
     return plugins
 
 
-def compatible_sender():
+def sender_support():
+    """No discovery/capture: inspect the installed CLI's stable control surface."""
+    version = ''
     try:
-        result = subprocess.run(['doubletake', '-version'], capture_output=True, text=True, timeout=5, check=True)
-        return bool(re.search(r'(?<![\w.])v?0\.6\.\d+\b', result.stdout))
+        result = subprocess.run(['doubletake', '-version'], capture_output=True, text=True, timeout=5,
+                                check=True, stdin=subprocess.DEVNULL)
+        match = re.fullmatch(r'\s*doubletake\s+v?(\d+)\.(\d+)\.(\d+)(?:\+[A-Za-z0-9.-]+)?'
+                             r'(?:\s+\([^()\r\n]*\))?\s*', result.stdout)
+        if not match:
+            return dict(compatible=False, version='', issue='Doubletake did not report a stable release version. Review the casting installation.')
+        parts = tuple(map(int, match.groups()))
+        version = '.'.join(match.groups())
+        # 0.7 retained the 0.6 JSON control protocol. Do not pin every 0.x minor,
+        # but require its CLI contract and validate wire responses at startup.
+        if parts[0] != 0 or parts < (0, 6, 0):
+            return dict(compatible=False, version=version,
+                        issue='AirPlay requires stable Doubletake 0.x >= 0.6.0. New major versions need an Atelier protocol review.')
+        help_result = subprocess.run(['doubletake', '-help'], capture_output=True, text=True, timeout=5,
+                                     check=True, stdin=subprocess.DEVNULL, env=dict(os.environ, LC_ALL='C'))
+        flags = set(re.findall(r'(?m)^\s+-(\w[\w-]*)(?=\s|$)', help_result.stdout + '\n' + help_result.stderr))
+        missing = SENDER_FLAGS - flags
+        if missing:
+            return dict(compatible=False, version=version, issue='Doubletake is missing required AirPlay control flags: '
+                        + ', '.join('-' + name for name in sorted(missing)) + '. Review the casting installation.')
+        return dict(compatible=True, version=version, issue='')
     except (OSError, subprocess.SubprocessError):
-        return False
+        return dict(compatible=False, version=version,
+                    issue='Cannot inspect the Doubletake CLI. Check the casting installation; no sender was started.')
+
+
+def compatible_sender():
+    return sender_support()['compatible']
 
 
 class Sharing:
@@ -140,13 +169,19 @@ class Sharing:
             if not isinstance(response, dict) or response.get('ok') is not True:
                 # Upstream error strings can contain receiver-controlled text.
                 raise SharingError('AirPlay could not complete the request. Check the receiver, keyring, portal and encoder.')
+            if response.get('state') not in STATES:
+                raise SharingError('Doubletake returned an unsupported AirPlay control state. Update Atelier before casting.')
+            for name in ('streams', 'devices'):
+                if response.get(name) is not None and not isinstance(response[name], list):
+                    raise SharingError('Doubletake returned an incompatible AirPlay control response. Update Atelier before casting.')
             return response
 
     def start(self):
         if self.daemon and self.daemon.poll() is None:
             return
-        if not compatible_sender():
-            raise SharingError('This integration requires Doubletake 0.6.x. Run ./setup.sh casting.')
+        support = sender_support()
+        if not support['compatible']:
+            raise SharingError(support['issue'])
         self.socket.unlink(missing_ok=True)
         command = ['doubletake', '-daemonize', '-socket', str(self.socket), '-cred-backend', 'keyring',
                    '-hwaccel', self.encoder, '-resolution', self.resolution, '-fps', '30',
@@ -158,7 +193,17 @@ class Sharing:
             if self.daemon.poll() is not None:
                 raise SharingError('AirPlay could not start. Check dependencies and unlock your Secret Service keyring.')
             if self.socket.exists():
-                return
+                try:
+                    # Verify our owned listener before any connect or credential
+                    # request. Additive protocol fields are deliberately ignored.
+                    self.rpc('status')
+                    self.rpc('devices')
+                    return
+                except (OSError, ValueError, TypeError):
+                    self.terminate(self.daemon)
+                    self.daemon = None
+                    self.devices, self.streams = [], []
+                    raise SharingError('AirPlay control handshake failed. No receiver was connected; update Atelier or review Doubletake setup.') from None
             time.sleep(.05)
         self.terminate(self.daemon)
         raise SharingError('AirPlay startup timed out')
@@ -180,7 +225,7 @@ class Sharing:
                         ip = address(stream['device_ip'])
                         state = stream.get('state')
                         if state not in ('connecting', 'streaming', 'pin_required'):
-                            continue
+                            raise SharingError('AirPlay stream state is unsupported. Stop sharing and update Atelier.')
                         streams.append(dict(target=ip, name=clean(stream.get('device') or ip), state=state,
                                                  credentialKind='password' if stream.get('credential_kind') == 'password' else 'pin',
                                                  encoder=clean(stream.get('encoder') or 'Negotiating', 40),
@@ -196,6 +241,8 @@ class Sharing:
         devices = []
         for device in (response.get('devices') or [])[:64]:
             try:
+                if not isinstance(device, dict) or device.get('audio_only'):
+                    continue
                 ip, port = address(device['ip']), device['port']
             except (ValueError, KeyError, TypeError):
                 continue
@@ -341,8 +388,10 @@ if __name__ == '__main__':
     if sys.argv[1:] == ['serve']:
         serve()
     elif sys.argv[1:] == ['--check']:
+        support = sender_support()
         print(json.dumps(dict(airplay=bool(shutil.which('doubletake')), network=bool(shutil.which('gnome-network-displays')),
-                              airplayCompatible=compatible_sender(),
+                              airplayCompatible=support['compatible'], airplayVersion=support['version'],
+                              airplayIssue=support['issue'],
                               plugins=capabilities())))
     elif len(sys.argv) >= 4 and sys.argv[1] == 'child':
         # A wedged encoder must not keep streaming after its helper is killed.

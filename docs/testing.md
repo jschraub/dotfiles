@@ -90,6 +90,9 @@ Coverage includes:
 - Battery/charging panel at 1×, 1.5× and 2×: reported capabilities, no changes on
   open/focus, explicit profile selection, reviewed charge-limit handoff,
   unavailable desktop batteries, duplicate guards and disconnects without replay.
+- Core AirPlay protocol fixtures cover stable Doubletake upgrades, required CLI
+  flags, socket ownership, startup response validation, PIN/password transport
+  and audio-only receiver filtering. Real AirPlay capture is not run.
 
 Native PanelWindow tests need a Wayland compositor. They are not silently
 substituted with an offscreen window. Run existing opt-in checks locally:
@@ -97,6 +100,7 @@ substituted with an offscreen window. Run existing opt-in checks locally:
 ```sh
 ATELIER_GUI_TESTS=1 python -B -m unittest discover -s tests -p test_atelier_power.py -v
 ATELIER_GUI_TESTS=1 python -B -m unittest discover -s tests -p test_atelier_services.py -v
+ATELIER_GUI_TESTS=1 python -B -m unittest discover -s tests -p test_sharing.py -k SharingUiTest -v
 ATELIER_GUI_TESTS=1 python -B -m unittest discover -s tests -p test_accessibility.py -v
 ```
 

@@ -150,6 +150,22 @@ builds retain their existing behavior. The checkout is discovered from the linke
 Fish function, or overridden with `DOTFILES_DIR`. The checkout-owned updater is
 **never** run through the passwordless package gate; that policy is unchanged.
 
+`upall` keeps successful command output off the terminal. It prints the stage
+currently running, then a final table with `OK`, `FAIL`, `WARN` and `SKIP` rows.
+`OK` means the command succeeded, including when nothing needed updating.
+Failures include a bounded diagnostic excerpt, the stage exit status and a log
+path. Skipped stages include the reason. Deferred AUR packages are named as
+`WARN` and the run is labelled incomplete, never fully successful. They still
+return zero unless another stage fails, preserving the existing fix-forward
+policy. Other failures return nonzero.
+
+Every run gets a private directory under
+`${XDG_STATE_HOME:-$HOME/.local/state}/upall/run-*`, with separate stage logs
+including successful output. Failed package transcripts are also retained under
+the same `upall` state directory. The printed path belongs to that invocation,
+not a mutable “latest” log. Logs are not automatically deleted. Treat custom
+updater output as sensitive and redact it before sharing logs.
+
 ## Machine-local custom updaters
 
 After the desktop-update step, `upall` looks for:

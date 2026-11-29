@@ -10,6 +10,7 @@ functions --copy __upall_desktop_update __upall_real_desktop_update
 function __upall_desktop_update
     set -g test_desktop_called 1
     if test "$test_case" = desktop-failure
+        echo '[DRIFT] casting: missing sender capability'
         return 1
     end
 end
@@ -54,13 +55,23 @@ function script
     set -ga test_commands (string join ' ' -- $command)
 
     if contains -- --repo $command
-        if test "$test_case" = repo-replacement; and not contains -- --ask=4 $command
+        if test "$test_case" = repo-failure
+            echo 'error: repository unavailable' > "$log"
+            return 9
+        end
+        if contains -- "$test_case" repo-replacement repo-retry-failure; and not contains -- --ask=4 $command
             begin
                 echo ':: new-1.0-1 and old are in conflict. Remove old? [y/N]'
                 echo 'error: unresolvable package conflicts detected'
             end > "$log"
             return 1
         end
+        if test "$test_case" = repo-retry-failure
+            echo 'error: retry download failed' > "$log"
+            return 8
+        end
+        echo 'repository transaction success fixture' > "$log"
+        echo 'noisy repository progress fixture'
         return 0
     end
 
@@ -83,6 +94,11 @@ end
 
 function flatpak
     set -g test_flatpak_called 1
+    echo 'noisy Flatpak success fixture'
+    if test "$test_case" = flatpak-failure
+        echo 'error: Flatpak remote unavailable' >&2
+        return 6
+    end
 end
 
 function arch-update
@@ -154,6 +170,30 @@ upall >"$test_state/desktop-failure.log" 2>&1
 set -g desktop_status $status
 assert 'test $desktop_status -eq 1' 'desktop updater failure must propagate'
 assert 'grep -q "Updates finished with failures: dotfiles" "$test_state/desktop-failure.log"' 'desktop failure should be named'
+assert 'grep -q "DRIFT.*missing sender capability" "$test_state/desktop-failure.log"' 'desktop diagnostics should be visible without opening a log'
+
+for failure in repo-failure repo-retry-failure flatpak-failure
+    set -g test_case $failure
+    set -e test_desktop_called
+    upall >"$test_state/$failure.log" 2>&1
+    set -g test_result $status
+    assert 'test $test_result -eq 1' 'package failures must fail the run'
+    assert 'not set -q test_desktop_called' 'package failures must skip desktop deployment'
+    assert 'grep -q "SKIP  dotfiles" "$test_state/$test_case.log"' 'skipped stages must appear in the summary'
+end
+assert 'grep -q "retry download failed" "$test_state/repo-retry-failure.log"' 'repository retry diagnostics must use the retry log'
+assert 'grep -q "Flatpak remote unavailable" "$test_state/flatpak-failure.log"' 'Flatpak errors must be visible'
+
+set -g test_case quiet-success
+upall >"$test_state/quiet-success.log" 2>&1
+set -g quiet_result $status
+assert 'test $quiet_result -eq 0' 'clean run must succeed'
+assert 'not grep -q "noisy" "$test_state/quiet-success.log"' 'successful updater chatter must not reach the terminal'
+assert 'grep -q "noisy Flatpak success fixture" "$__upall_run_dir/flatpak.log"' 'successful stage output must remain available'
+assert 'grep -q "repository transaction success fixture" "$__upall_run_dir/repository.log"' 'successful package transcript must remain available'
+assert 'test (stat -c %a "$__upall_run_dir") = 700' 'run logs must be private'
+assert 'grep -q "OK    repository" "$test_state/quiet-success.log"' 'successful stages must be named'
+assert 'not grep -q "WARN.*AUR" "$test_state/quiet-success.log"' 'deferred state must not leak between runs'
 
 # Optional machine-local scripts run independently, without sourcing shell state.
 set -g test_case custom
@@ -179,7 +219,8 @@ assert 'test "$test_custom_refresh_called" = yes' 'status refresh must continue 
 printf 'printf "custom-success\\n"\n' >"$XDG_CONFIG_HOME/upall/custom.fish"
 set -g test_case aur-query-error
 upall >"$test_state/custom-after-failure.log" 2>&1
-assert 'grep -q custom-success "$test_state/custom-after-failure.log"' 'custom updates are independent of earlier package failures'
+assert 'grep -q "OK    custom" "$test_state/custom-after-failure.log"' 'custom updates are independent of earlier package failures'
+assert 'grep -q custom-success "$__upall_run_dir/custom.log"' 'successful custom output should be available in its log'
 set -g test_case custom
 upall >"$test_state/custom-success.log" 2>&1
 set -g custom_success_status $status

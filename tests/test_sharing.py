@@ -20,8 +20,47 @@ spec = importlib.util.spec_from_file_location('atelier_sharing', SCRIPT)
 sharing = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(sharing)
 
+SENDER_FLAGS = ('daemonize', 'socket', 'cred-backend', 'hwaccel', 'resolution', 'fps',
+                'video-codec', 'port-range', 'audio-source', 'no-audio', 'device-id')
+SENDER_HELP = '\n'.join('  -' + name + ' option' for name in SENDER_FLAGS)
+
+
+def sender_probe(version='0.7.0', flags=SENDER_FLAGS):
+    def run(argv, **kwargs):
+        return subprocess.CompletedProcess(argv, 0,
+            'doubletake v' + version + ' (fixture-build)\n' if '-version' in argv else '',
+            '\n'.join('  -' + name + ' option' for name in flags) if '-help' in argv else '')
+    return run
+
 
 class SharingTest(unittest.TestCase):
+    def test_stable_sender_upgrades_use_required_capabilities_not_a_minor_version_pin(self):
+        for version in ('0.6.0', '0.6.12', '0.7.0', '0.7.1', '0.8.0', '0.10.2'):
+            with self.subTest(version=version), patch.object(sharing.subprocess, 'run', side_effect=sender_probe(version)):
+                self.assertTrue(sharing.compatible_sender())
+        for version in ('0.5.99', '0.6.0-rc1', '0.7.0-rc1', '1.0.0', 'devel', '10.6.0'):
+            with self.subTest(version=version), patch.object(sharing.subprocess, 'run', side_effect=sender_probe(version)):
+                self.assertFalse(sharing.compatible_sender())
+
+    def test_missing_security_or_launch_flags_refuse_start_without_spawning_or_unlinking(self):
+        for missing in SENDER_FLAGS:
+            with self.subTest(missing=missing), tempfile.TemporaryDirectory() as directory:
+                controller = sharing.Sharing(directory)
+                controller.socket.write_text('preserve until compatibility is verified')
+                flags = tuple(flag for flag in SENDER_FLAGS if flag != missing)
+                with patch.object(sharing.subprocess, 'run', side_effect=sender_probe(flags=flags)), \
+                        patch.object(controller, 'spawn') as spawn:
+                    with self.assertRaises(sharing.SharingError):
+                        controller.start()
+                self.assertTrue(controller.socket.is_file())
+                spawn.assert_not_called()
+
+    def test_sender_probe_failures_do_not_claim_compatibility(self):
+        for failure in (FileNotFoundError(), subprocess.TimeoutExpired(['doubletake'], 5),
+                        subprocess.CalledProcessError(1, ['doubletake'])):
+            with self.subTest(failure=type(failure).__name__), patch.object(sharing.subprocess, 'run', side_effect=failure):
+                self.assertFalse(sharing.compatible_sender())
+
     def test_nvenc_vaapi_and_software_launch_without_forcing_capture_gpu(self):
         for encoder in sharing.ENCODERS:
             with self.subTest(encoder=encoder), tempfile.TemporaryDirectory() as directory:
@@ -32,8 +71,9 @@ class SharingTest(unittest.TestCase):
                 def spawn(command):
                     controller.socket.touch()
                     return child
-                with patch.object(sharing.subprocess, 'run', return_value=subprocess.CompletedProcess([], 0, 'doubletake v0.6.0\n', '')), \
-                        patch.object(controller, 'spawn', side_effect=spawn) as launch:
+                with patch.object(sharing.subprocess, 'run', side_effect=sender_probe()), \
+                        patch.object(controller, 'spawn', side_effect=spawn) as launch, \
+                        patch.object(controller, 'rpc', return_value=dict(ok=True, state='idle')):
                     controller.start()
                 command = launch.call_args.args[0]
                 self.assertEqual(command[command.index('-hwaccel') + 1], encoder)
@@ -137,6 +177,15 @@ class SharingTest(unittest.TestCase):
             controller.read_devices()
         self.assertEqual([device['target'] for device in controller.devices], ['192.0.2.20'])
 
+    def test_audio_only_receivers_added_in_07_are_not_screen_mirroring_targets(self):
+        controller = sharing.Sharing('/unused')
+        response = dict(ok=True, devices=[
+            dict(name='Audio speaker', ip='192.0.2.21', port=5000, device_id='speaker', audio_only=True),
+            dict(name='Living room', ip='192.0.2.20', port=7000, device_id='fixture', audio_only=False)])
+        with patch.object(controller, 'rpc', return_value=response):
+            controller.read_devices()
+        self.assertEqual([device['target'] for device in controller.devices], ['192.0.2.20'])
+
     def test_child_does_not_inherit_pairing_or_debug_file_environment(self):
         controller = sharing.Sharing('/unused')
         with patch.dict(os.environ, DOUBLETAKE_CODE='fixture-secret', GST_DEBUG_FILE='/unused/log', LIBVA_DRIVER_NAME='nvidia'), \
@@ -163,7 +212,9 @@ class SharingTest(unittest.TestCase):
 FAKE_SENDER = '''#!/usr/bin/python3
 import json,os,signal,socket,sys
 if "-version" in sys.argv:
-    print("doubletake v0.6.0"); sys.exit(0)
+    print("doubletake v"+os.environ.get("SENDER_VERSION","0.7.0")); sys.exit(0)
+if "-help" in sys.argv:
+    print("SENDER_HELP_PLACEHOLDER",file=sys.stderr); sys.exit(0)
 open(os.environ["SENDER_ARGS"],"w").write(json.dumps(sys.argv[1:]))
 path=sys.argv[sys.argv.index("-socket")+1]
 server=socket.socket(socket.AF_UNIX); server.bind(path); os.chmod(path,0o700); server.listen()
@@ -174,19 +225,60 @@ while True:
     with connection:
         request=json.loads(connection.makefile("rb").readline())
         command=request["cmd"]
+        if os.environ.get("SENDER_COMMANDS"):
+            with open(os.environ["SENDER_COMMANDS"],"a") as record: record.write(command+"\\n")
         response={"ok":True,"state":"idle","streams":streams}
         if command=="devices":
-            response["devices"]=[{"name":"Living room","ip":"192.0.2.20","port":7000,"device_id":"fixture-device"}]
+            response["devices"]=[{"name":"Audio speaker","ip":"192.0.2.21","port":5000,"device_id":"speaker","audio_only":True},
+                                 {"name":"Living room","ip":"192.0.2.20","port":7000,"device_id":"fixture-device"}]
+            if os.environ.get("SENDER_VERSION","").startswith("0.6."):
+                response["devices"]=response["devices"][1:]
         elif command=="connect":
             assert request["target"]=="192.0.2.20" and request["device_id"]=="fixture-device"
             state="streaming" if request.get("pin")=="fixture-secret" else "pin_required"
-            streams=[{"device":"Living room","device_ip":"192.0.2.20","state":state,"credential_kind":"pin","encoder":"nvh264enc","hardware_encoded":True}]
+            streams=[{"device":"Living room","device_ip":"192.0.2.20","state":state,"credential_kind":os.environ.get("SENDER_CREDENTIAL_KIND","pin"),"encoder":"nvh264enc","hardware_encoded":True,"audio_only":False,"video_lead_ms":250,"protocol":"airplay-mirror"}]
+        invalid=os.environ.get("SENDER_BAD_PROTOCOL")
+        if invalid=="state": response["state"]="unknown_control_state"
+        if invalid=="streams": response["streams"]="unexpected-format"
+        if invalid=="devices" and command=="devices": response["devices"]={}
         connection.sendall(json.dumps(response).encode()+b"\\n")
-'''
+'''.replace('SENDER_HELP_PLACEHOLDER', SENDER_HELP.replace('\n', '\\n'))
 
 
 class SharingProtocolTest(unittest.TestCase):
+    def test_unknown_wire_contract_stops_only_owned_sender_before_any_connect(self):
+        for invalid in ('state', 'streams', 'devices'):
+            with self.subTest(invalid=invalid), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                binary = root / 'bin'; binary.mkdir()
+                sender = binary / 'doubletake'; sender.write_text(FAKE_SENDER); sender.chmod(0o755)
+                commands = root / 'commands'
+                process = subprocess.Popen([sys.executable, '-B', str(SCRIPT), 'serve'],
+                    stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                    env=dict(os.environ, PATH=f'{binary}:/usr/bin', XDG_RUNTIME_DIR=str(root),
+                             SENDER_ARGS=str(root / 'args'), SENDER_COMMANDS=str(commands),
+                             SENDER_VERSION='0.8.0', SENDER_BAD_PROTOCOL=invalid))
+                try:
+                    self.assertTrue(select.select([process.stdout], [], [], 5)[0])
+                    self.assertFalse(json.loads(process.stdout.readline())['daemonRunning'])
+                    process.stdin.write(b'{"action":"discover"}\n'); process.stdin.flush()
+                    self.assertTrue(select.select([process.stdout], [], [], 5)[0])
+                    state = json.loads(process.stdout.readline())
+                    self.assertFalse(state['daemonRunning'])
+                    self.assertEqual(state['streams'], [])
+                    self.assertEqual(state['devices'], [])
+                    self.assertIn('control handshake failed', state['message'])
+                    self.assertNotIn('connect', commands.read_text().splitlines())
+                finally:
+                    process.terminate(); process.wait(timeout=10)
+                    process.stdin.close(); process.stdout.close(); process.stderr.close()
+
     def test_on_demand_pairing_status_and_owner_death_with_fake_sender(self):
+        for version, kind in (('0.6.0', 'pin'), ('0.7.0', 'pin'), ('0.7.0', 'password'), ('0.8.0', 'pin')):
+            with self.subTest(version=version, credential=kind):
+                self.exercise_sender(version, kind)
+
+    def exercise_sender(self, version, kind):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             binary = root / 'bin'; binary.mkdir()
@@ -194,7 +286,8 @@ class SharingProtocolTest(unittest.TestCase):
             record = root / 'args.json'
             process = subprocess.Popen([sys.executable, '-B', str(SCRIPT), 'serve'], stdin=subprocess.PIPE,
                                        stdout=subprocess.PIPE, stderr=subprocess.PIPE, bufsize=0,
-                                       env=dict(os.environ, PATH=f'{binary}:/usr/bin', XDG_RUNTIME_DIR=str(root), SENDER_ARGS=str(record)))
+                                        env=dict(os.environ, PATH=f'{binary}:/usr/bin', XDG_RUNTIME_DIR=str(root),
+                                                 SENDER_ARGS=str(record), SENDER_VERSION=version, SENDER_CREDENTIAL_KIND=kind))
             output = []
             try:
                 def event():
@@ -214,6 +307,7 @@ class SharingProtocolTest(unittest.TestCase):
                 self.assertIn('auto', args)
                 state = request('connect', target='192.0.2.20')
                 self.assertEqual(state['streams'][0]['state'], 'pin_required')
+                self.assertEqual(state['streams'][0]['credentialKind'], kind)
                 state = request('credential', target='192.0.2.20', value='fixture-secret')
                 self.assertEqual(state['streams'][0]['state'], 'streaming')
                 self.assertEqual(state['streams'][0]['encoder'], 'nvh264enc')

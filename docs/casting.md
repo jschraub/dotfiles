@@ -21,8 +21,17 @@ include its requirements/audit only after its marker is installed.
 
 Setup does not connect to a receiver, enable a Doubletake systemd service at login,
 install/replace GPU drivers, alter monitor profiles, or change firewall/router
-policy. Current control-protocol support is **Doubletake 0.6.x**, reviewed against
-release `v0.6.0`; other versions are refused at startup pending review.
+policy. The control protocol has been reviewed against **Doubletake 0.6.0 and
+0.7.0**. Stable 0.x releases from 0.6.0 onward are accepted when their CLI still
+provides the required daemon, keyring, identity and capture flags. Patch/minor
+upgrades are not rejected merely for having a newer version number. Prereleases,
+older releases and unreviewed major versions remain blocked.
+
+Before connecting or sending a credential, the helper verifies the owned socket's
+`status` and `devices` responses. Unknown control states or incompatible response
+shapes stop only the newly owned sender. Extra response fields are ignored.
+Doubletake 0.7's audio-only receivers are excluded from this screen-mirroring UI.
+New media-playback and volume-control commands are not invoked.
 
 ## AirPlay to an Apple TV
 
@@ -145,6 +154,13 @@ python3 -B quickshell/.config/quickshell/atelier/sharing.py --check
 The read-only audit reports **UNKNOWN casting runtime** until a human verifies
 the receiver, GPU, portal, pairing, audio and Stop behavior. A diagnostic pass
 does not authenticate, discover receivers, capture the screen or stream media.
+Its `airplayVersion` and `airplayIssue` fields identify the installed release
+and explain missing CLI capabilities. The setup audit includes that explanation
+instead of just reporting an unexplained compatibility failure.
+
+After updating the helper, reload Atelier only when no presentation is running.
+An already running Python helper keeps its loaded code until it is restarted;
+reloading stops owned sharing processes and never reconnects them automatically.
 
 Automated tests use fake sender processes, private sockets and fake panel state:
 
@@ -152,12 +168,17 @@ Automated tests use fake sender processes, private sockets and fake panel state:
 ATELIER_GUI_TESTS=1 python3 -B -m unittest discover -s tests -p test_sharing.py
 ```
 
+They cover the 0.6/0.7 control contract, PIN and password prompts, additive future
+fields, missing security flags, incompatible wire responses and owner death.
+Synthetic future-version fixtures are not physical-receiver qualification.
+
 The Apple TV / Framework hardware matrix remains a manual test, including network
 loss, driver errors, cancellation of the portal picker, and suspend/resume.
 
 ### Reviewed upstream contract
 
-- [Doubletake v0.6.0 manual](https://github.com/omarroth/doubletake/blob/v0.6.0/man/man1/doubletake.1)
-- [Daemon request/response structs and handlers](https://github.com/omarroth/doubletake/blob/v0.6.0/internal/daemon/daemon.go)
-- [Compatibility and encoder requirements](https://github.com/omarroth/doubletake/blob/v0.6.0/docs/compatibility.md)
+- [Doubletake v0.7.0 manual](https://github.com/omarroth/doubletake/blob/v0.7.0/man/man1/doubletake.1)
+- [0.7 daemon request/response structs and handlers](https://github.com/omarroth/doubletake/blob/v0.7.0/internal/daemon/daemon.go)
+- [0.6 protocol baseline](https://github.com/omarroth/doubletake/blob/v0.6.0/internal/daemon/daemon.go)
+- [Compatibility and encoder requirements](https://github.com/omarroth/doubletake/blob/v0.7.0/docs/compatibility.md)
 - [GNOME Network Displays](https://gitlab.gnome.org/GNOME/gnome-network-displays)

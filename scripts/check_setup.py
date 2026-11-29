@@ -309,10 +309,11 @@ class Audit:
     def casting(self):
         try:
             result = subprocess.run(['python3', '-B', str(self.root / 'quickshell/.config/quickshell/atelier/sharing.py'), '--check'],
-                                    capture_output=True, text=True, timeout=40, check=True)
+                                    capture_output=True, text=True, timeout=50, check=True)
             data = json.loads(result.stdout)
             for key in ('airplay', 'airplayCompatible', 'network'):
-                self.report('OK' if data.get(key) else 'DRIFT', 'sharing backend ' + key)
+                self.report('OK' if data.get(key) else 'DRIFT', 'sharing backend ' + key,
+                            data.get('airplayIssue', '') if key == 'airplayCompatible' and not data.get(key) else '')
             for key in ('pipewiresrc', 'pulsesrc', 'x264enc'):
                 self.report('OK' if data.get('plugins', {}).get(key) else 'DRIFT', 'sharing GStreamer ' + key)
         except (OSError, ValueError, subprocess.SubprocessError):

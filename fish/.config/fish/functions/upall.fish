@@ -1,69 +1,111 @@
 function upall --description 'Update packages, desktop configuration, and optional machine-local software'
     set -l failed
     set -g __upall_deferred
+    set -e __upall_aur_empty
     set -e __upall_last_log
-
-    if not test -x /usr/local/libexec/upall-pacman
-        echo "upall: passwordless package updates are not installed; run 'bash ~/dotfiles/install-upall-nopasswd.sh' first." >&2
+    set -g __upall_results
+    set -l state_home "$XDG_STATE_HOME"
+    test -n "$state_home"; or set state_home "$HOME/.local/state"
+    # Each invocation owns its logs. Never truncate another run's diagnostics.
+    set -l old_umask (umask)
+    umask 077
+    mkdir -p "$state_home/upall"
+    and set -g __upall_run_dir (mktemp -d "$state_home/upall/run-XXXXXXXX")
+    set -l log_status $status
+    umask $old_umask
+    if test $log_status -ne 0
+        echo "upall: FAILED to create private run logs; no updates started." >&2
         return 1
     end
 
-    echo "Starting repository updates..."
-    __upall_repo_upgrade
+    if not test -x /usr/local/libexec/upall-pacman
+        echo "upall: FAILED preflight; no updates started. Passwordless package updates are not installed; run 'bash ~/dotfiles/install-upall-nopasswd.sh' first." >&2
+        return 1
+    end
+
+    echo "upall: updating (detailed output saved to $__upall_run_dir)"
+    __upall_stage repository __upall_repo_upgrade
     or set -a failed repository
 
     if test (count $failed) -eq 0
-        echo "---"
-        echo "Starting AUR updates..."
-        __upall_aur_upgrade
+        __upall_stage AUR __upall_aur_upgrade
         or set -a failed AUR
+    else
+        set -a __upall_results "SKIP  AUR: repository update failed"
     end
 
-    echo "---"
-    echo "Starting Flatpak updates..."
-    flatpak update -y
+    __upall_stage flatpak flatpak update -y
     or set -a failed flatpak
 
-    echo "---"
     if test (count $failed) -eq 0
-        echo "Updating Atelier desktop configuration..."
         # Normal-user process without prompts. Never route a
         # checkout-owned script through the privileged package-update gate.
-        __upall_desktop_update
+        __upall_stage dotfiles __upall_desktop_update
         or set -a failed dotfiles
     else
-        echo "Skipping desktop configuration because package updates failed."
+        set -a __upall_results "SKIP  dotfiles: package updates failed"
     end
 
-    echo "---"
-    __upall_custom_update
-    or set -a failed custom
+    set -l config_home "$XDG_CONFIG_HOME"
+    test -n "$config_home"; or set config_home "$HOME/.config"
+    if test -e "$config_home/upall/custom.fish"; or test -L "$config_home/upall/custom.fish"
+        __upall_stage custom __upall_custom_update
+        or set -a failed custom
+    else
+        set -a __upall_results "SKIP  custom: No machine-local custom updater"
+    end
 
-    echo "---"
     # paru and Flatpak do not update Cachy-Update's cached state, so refresh it
     # now rather than leaving its notification stale until the daily check.
     if type -q arch-update
-        echo "Refreshing Cachy-Update status..."
-        arch-update --check
+        __upall_stage Cachy-Update arch-update --check
         or set -a failed Cachy-Update
     else
-        echo "Cachy-Update is not installed; skipping status refresh."
+        set -a __upall_results "SKIP  Cachy-Update: not installed; skipping status refresh"
     end
 
     set -l deferred $__upall_deferred
     set -e __upall_deferred
     set -e __upall_last_log
 
-    echo "---"
+    echo
+    echo "upall results:"
+    printf '  %s\n' $__upall_results
+    echo "Logs: $__upall_run_dir"
+    if test (count $deferred) -gt 0
+        echo "Deferred AUR packages (retried next run): $deferred" >&2
+    end
     if test (count $failed) -gt 0
         echo "Updates finished with failures: $failed" >&2
         return 1
     end
     if test (count $deferred) -gt 0
-        echo "All possible updates complete. Deferred AUR packages (retried next run): $deferred" >&2
+        echo "Updates incomplete: AUR packages deferred; other stages succeeded or were skipped." >&2
         return 0
     end
-    echo "All updates complete!"
+    echo "All attempted stages succeeded."
+end
+
+function __upall_stage --description 'Capture one stage and include its outcome in the final summary'
+    set -l label $argv[1]
+    set -e argv[1]
+    set -l log "$__upall_run_dir/$label.log"
+    printf '  Running %s...\n' "$label"
+    # Run in this shell so deferred packages and test instrumentation survive.
+    $argv >"$log" 2>&1
+    set -l result $status
+    if test $result -ne 0
+        set -a __upall_results "FAIL  $label (exit $result): $log"
+        __upall_report_failure "$label (exit $result)" "$log"
+    else if test "$label" = AUR; and set -q __upall_deferred[1]
+        set -a __upall_results "WARN  AUR: deferred $__upall_deferred; $log"
+        __upall_report_failure "AUR package updates (deferred)" "$log"
+    else if test "$label" = AUR; and set -q __upall_aur_empty
+        set -a __upall_results "OK    AUR: No AUR updates available"
+    else
+        set -a __upall_results "OK    $label"
+    end
+    return $result
 end
 
 function __upall_custom_update --description 'Run an optional machine-local Fish updater in its own process'
@@ -109,6 +151,7 @@ function __upall_repo_upgrade --description 'Upgrade repository packages and ret
         rm -f "$log"
         __upall_run repo-retry paru --pacman /usr/local/libexec/upall-pacman --repo -Syu --noconfirm --ask=4
         and return 0
+        set log $__upall_last_log
     end
 
     __upall_report_failure repository "$log"
@@ -127,6 +170,7 @@ function __upall_aur_upgrade --description 'Upgrade AUR packages individually so
     # another exit status indicate a real failure, not an up-to-date system.
     if test $query_status -eq 1; and test (count $pending) -eq 0; and not test -s "$query_errors"
         rm -f "$query_errors"
+        set -g __upall_aur_empty 1
         echo "No AUR updates available."
         return 0
     end
@@ -138,8 +182,11 @@ function __upall_aur_upgrade --description 'Upgrade AUR packages individually so
     end
 
     for package in $pending
-        __upall_aur_package "$package"
-        or set -a __upall_deferred "$package"
+        if __upall_aur_package "$package"
+            echo "OK AUR package $package"
+        else
+            set -a __upall_deferred "$package"
+        end
     end
     return 0
 end
@@ -162,6 +209,7 @@ function __upall_aur_package --description 'Upgrade one AUR package and defer it
 end
 
 function __upall_run --description 'Run a package command on a pty and retain its transcript only when it fails'
+    set -e __upall_last_log
     set -l label $argv[1]
     set -e argv[1]
     set -l state_home "$XDG_STATE_HOME"
@@ -180,9 +228,12 @@ function __upall_run --description 'Run a package command on a pty and retain it
         return 1
     end
 
-    script -qef "$log" -- $argv
+    script -qef "$log" -- $argv >/dev/null 2>&1
     set -l result $status
     if test $result -eq 0
+        # The stage captures this transcript, keeping successful runs quiet
+        # without throwing away their detailed output.
+        cat -- "$log"
         rm -f "$log"
         return 0
     end
@@ -194,6 +245,10 @@ end
 function __upall_report_failure --description 'Point to the retained output for a failed updater command'
     if test -n "$argv[2]"
         echo "upall: $argv[1] failed; full output retained at $argv[2]" >&2
+        if test -r "$argv[2]"
+            # Strip terminal escapes and bound the excerpt, not the saved log.
+            tail -n 18 -- "$argv[2]" | env LC_ALL=C sed 's/\x1b\[[0-?]*[ -/]*[@-~]//g; s/\r//g; s/[^[:print:]\t]//g; s/^\(.\{300\}\).*/\1.../' >&2
+        end
     else
         echo "upall: $argv[1] failed." >&2
     end

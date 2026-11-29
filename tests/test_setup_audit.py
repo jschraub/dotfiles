@@ -2,6 +2,7 @@
 from contextlib import redirect_stdout
 import importlib.util
 import io
+import json
 import os
 from pathlib import Path
 import subprocess
@@ -17,6 +18,15 @@ spec.loader.exec_module(module)
 
 
 class SetupAuditTest(unittest.TestCase):
+    def test_casting_audit_includes_actionable_sender_compatibility_failure(self):
+        data = dict(airplay=True, airplayCompatible=False, network=True,
+                    airplayIssue='Doubletake is missing required AirPlay control flags: -device-id.',
+                    plugins={key: True for key in ('pipewiresrc', 'pulsesrc', 'x264enc')})
+        with patch.object(module.subprocess, 'run', return_value=subprocess.CompletedProcess([], 0, json.dumps(data), '')):
+            self.audit.casting()
+        self.assertEqual(self.audit.counts['DRIFT'], 1)
+        self.assertIn('-device-id', self.output.getvalue())
+
     def test_generated_python_bytecode_is_not_a_deployment_expectation(self):
         self.target.symlink_to(self.source)
         cache = self.source.parent / '__pycache__'
