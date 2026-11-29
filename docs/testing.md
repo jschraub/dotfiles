@@ -60,6 +60,12 @@ Coverage includes:
 - Rejected Ask submissions: visible error, restored draft, cleared busy state,
   no replay on refresh/close.
 - A stopped AI bridge and an unavailable OpenCode service.
+- AI recovery after offline initialization, malformed replies and bridge exits,
+  including restoring a known conversation without replaying a prompt. Missing
+  models, live-event disconnects and failed Work submissions remain visible.
+- Themed AI dropdowns support keyboard selection without sending. Multiline
+  editors use Enter for newlines, Ctrl+Enter to send and keyboard-only outlines.
+  A failed Work creation leaves its form available to correct.
 - Desktop update panel at 1×, 1.5× and 2×: opening without a fetch, explicit
   checks, reviewed terminal handoff, keyboard navigation, blocked local edits,
   visible fetch failure, the combined setup action, machine settings, and

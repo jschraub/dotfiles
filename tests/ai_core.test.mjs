@@ -6,7 +6,9 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { homedir } from "node:os";
 import http from "node:http";
-import { AIController, text, sessionID, modelRef, ASK_PROFILE, ASK_PERMISSIONS, NO_TOOLS_PERMISSIONS, LEGACY_ASK_PROFILE } from "../quickshell/.config/quickshell/atelier/ai_core.mjs";
+import { spawn } from "node:child_process";
+import { createInterface } from "node:readline";
+import { AIController, publicError, AIError, text, sessionID, modelRef, ASK_PROFILE, ASK_PERMISSIONS, NO_TOOLS_PERMISSIONS, LEGACY_ASK_PROFILE } from "../quickshell/.config/quickshell/atelier/ai_core.mjs";
 
 const model = { id: "test-model", providerID: "fixture" };
 async function fixture(t) {
@@ -77,6 +79,99 @@ test("opening AI only reads catalog; credentials and model settings never reach 
     const catalog = f.events.find(([kind]) => kind === "catalog")[1];
     assert.equal(catalog.sessions[0].status, "Needs attention");
     assert.equal(catalog.models[0].providerID, "fixture");
+});
+test("catalog failures preserve the last read-only snapshot and expose sanitized recovery", async t => {
+    const f = await fixture(t);
+    await f.controller.init();
+    const checkedAt = f.controller.catalog.checkedAt;
+    f.client.model.list = async () => { throw Object.assign(new Error("DO_NOT_EMIT token URL prompt"), { status: 401 }); };
+    await f.controller.refresh();
+    const catalog = f.events.filter(([kind]) => kind === "catalog").at(-1)[1];
+    assert.equal(catalog.connected, false);
+    assert.equal(catalog.stale, true);
+    assert.equal(catalog.checkedAt, checkedAt);
+    assert.equal(catalog.models[0].id, model.id);
+    assert.equal(catalog.issue.code, "service-auth");
+    assert.equal(catalog.issue.recovery, "refresh");
+    assert.ok(!JSON.stringify(f.events).includes("DO_NOT_EMIT"));
+    assert.ok(!f.calls.some(([name]) => name === "prompt"));
+});
+test("concurrent catalog refreshes coalesce without starting the service or replaying a prompt", async t => {
+    const f = await fixture(t);
+    const list = f.client.model.list;
+    let release, reads = 0;
+    f.client.model.list = () => {
+        reads++;
+        return new Promise(resolve => { release = async () => resolve(await list()); });
+    };
+    const first = f.controller.refresh();
+    const second = f.controller.refresh();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(reads, 1);
+    await release();
+    await Promise.all([first, second]);
+    assert.deepEqual(f.calls.filter(([name]) => name === "connect"), [["connect", false]]);
+    assert.ok(!f.calls.some(([name]) => name === "prompt"));
+});
+test("public failures use authored recovery messages rather than raw provider data", () => {
+    const cases = [
+        [{ name: "TimeoutError" }, "timeout"], [{ status: 429 }, "rate-limit"],
+        [{ status: 403 }, "service-auth"], [{ name: "InvalidRequestError" }, "invalid-request"],
+        [{ name: "ProviderAuthError" }, "provider-auth"], [{ name: "OtherError" }, "unavailable"]
+    ];
+    for (const [fields, code] of cases) {
+        const result = publicError(Object.assign(new Error("DO_NOT_EMIT secret prompt"), fields));
+        assert.equal(result.code, code);
+        assert.ok(result.recovery);
+        assert.ok(!JSON.stringify(result).includes("DO_NOT_EMIT"));
+    }
+    assert.equal(publicError(new AIError("runtime-missing", "Review AI setup.", "setup")).recovery, "setup");
+});
+test("the real bridge exposes missing runtime, offline, auth and compatibility recovery without secrets", async t => {
+    for (const [mode, code, recovery] of [
+        ["missing", "runtime-missing", "setup"], ["offline", "service-offline", "start"],
+        ["auth", "service-auth", "refresh"], ["version", "incompatible", "setup"]
+    ]) {
+        const dir = await mkdtemp(path.join(tmpdir(), "atelier-bridge-test-"));
+        t.after(() => rm(dir, { recursive: true, force: true }));
+        const runtime = path.join(dir, "data/atelier/ai-runtime");
+        if (mode !== "missing") {
+            await mkdir(runtime, { recursive: true });
+            await writeFile(path.join(runtime, "client.mjs"), `
+export const Service = {
+    discover: async () => (${mode === "offline" ? "null" : '{ url: "http://127.0.0.1:12345" }'}),
+    ensure: async () => { throw new Error("DO_NOT_EMIT: must not start implicitly"); },
+    headers: () => ({ authorization: "DO_NOT_EMIT secret" })
+};
+export const OpenCode = { make: () => ({ server: { info: async () => {
+    ${mode === "auth" ? 'throw Object.assign(new Error("DO_NOT_EMIT provider payload"), { status: 401 });'
+                      : 'return { version: "2.9.0" };'}
+} } }) };
+`);
+        }
+        const child = spawn(process.execPath, [new URL("../quickshell/.config/quickshell/atelier/ai_bridge.mjs", import.meta.url).pathname], {
+            env: { PATH: process.env.PATH, HOME: dir, XDG_DATA_HOME: path.join(dir, "data"),
+                   XDG_STATE_HOME: path.join(dir, "state"), XDG_CONFIG_HOME: path.join(dir, "config") },
+            stdio: ["pipe", "pipe", "pipe"]
+        });
+        t.after(() => child.kill());
+        const events = [];
+        let stderr = "";
+        child.stderr.on("data", data => { stderr += data; });
+        child.stdin.write(JSON.stringify({ action: "init", requestId: 1 }) + "\n");
+        for await (const line of createInterface({ input: child.stdout })) {
+            const event = JSON.parse(line);
+            events.push(event);
+            if (event.type === "result" && event.data.requestId === 1) break;
+        }
+        child.stdin.end();
+        const catalog = events.find(event => event.type === "catalog").data;
+        assert.equal(catalog.connected, false, mode);
+        assert.equal(catalog.issue.code, code, mode);
+        assert.equal(catalog.issue.recovery, recovery, mode);
+        assert.ok(!JSON.stringify(events).includes("DO_NOT_EMIT"), mode);
+        assert.ok(!stderr.includes("DO_NOT_EMIT"), mode);
+    }
 });
 test("Ask and followups persist in one web-capable OpenCode session, not a duplicate database", async t => {
     const f = await fixture(t);

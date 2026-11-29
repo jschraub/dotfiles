@@ -24,10 +24,20 @@ ShellRoot {
         }
         function close(): void { fake.close(); }
         function refresh(): void { service.refresh(); }
+        function ask(): void { service.submitAsk(); }
+        function newQuestion(): void { service.newQuestion(); }
+        function work(question: string): void {
+            service.mode = "work"; service.workDraft = question;
+            service.work("prompt", { id: "sesWork", prompt: question });
+        }
         function status(): string {
             return JSON.stringify({ started: service.started, initialized: service.initialized,
                 connected: service.connected, busy: service.askBusy, chat: service.chat,
                 draft: service.draft, pending: service.pendingSubmit, message: service.message,
+                workDraft: service.workDraft, workBusy: service.workBusy,
+                refreshing: service.refreshing, canAsk: service.canAsk,
+                issue: service.actionIssue || service.connectionIssue,
+                live: service.liveState, restoring: service.restoreChatID,
                 visibleText: collectText(panel) });
         }
     }

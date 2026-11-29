@@ -6,6 +6,29 @@ import path from "node:path";
 import { isDeepStrictEqual } from "node:util";
 
 export class InputError extends Error {}
+export class AIError extends InputError {
+    constructor(code, message, recovery = "refresh") {
+        super(message); this.code = code; this.recovery = recovery;
+    }
+}
+export function publicError(error) {
+    // Only our authored InputErrors may supply UI text. Never forward provider
+    // bodies, URLs, stack traces or transport messages containing credentials.
+    if (error instanceof InputError)
+        return { code: error.code || "input", message: error.message, recovery: error.recovery || "review" };
+    const status = error?.status ?? error?.statusCode ?? error?.response?.status;
+    if (status === 401 || status === 403)
+        return { code: "service-auth", message: "OpenCode service authentication failed. Check its registered credentials in OpenCode, then refresh.", recovery: "refresh" };
+    if (status === 429 || error?.name === "RateLimitError")
+        return { code: "rate-limit", message: "The provider or service is rate-limited. Wait before explicitly sending again. Nothing was retried.", recovery: "wait" };
+    if (["TimeoutError", "AbortError"].includes(error?.name))
+        return { code: "timeout", message: "OpenCode did not respond in time. The outcome is unknown. Refresh or open the session before sending again.", recovery: "refresh" };
+    if (error?.name === "InvalidRequestError")
+        return { code: "invalid-request", message: "OpenCode rejected the request (InvalidRequestError). Refresh or open the session to check it; nothing was resubmitted.", recovery: "refresh" };
+    if (error?.name === "ProviderAuthError")
+        return { code: "provider-auth", message: "The provider needs authentication. Connect it through OpenCode, then refresh.", recovery: "connect" };
+    return { code: "unavailable", message: "OpenCode unavailable or incompatible. Refresh its status or review AI setup. Any submitted action has an unknown outcome; nothing was resubmitted.", recovery: "refresh" };
+}
 const bounded = () => ({ signal: AbortSignal.timeout(15000) });
 export const NO_TOOLS_PERMISSIONS = [{ action: "*", resource: "*", effect: "deny" }];
 export const ASK_PERMISSIONS = [...NO_TOOLS_PERMISSIONS,
@@ -102,6 +125,7 @@ export class AIController {
         this.chat = { id: "", messages: [] };
         this.askPending = null; this.askSessionID = ""; this.workPending = false;
         this.prefs = { model: null, allowWeb: true };
+        this.catalog = null; this.refreshPending = null;
     }
     send(kind, data) { this.emit(kind, data); }
     async init() {
@@ -126,10 +150,21 @@ export class AIController {
     }
     async clientFor(start = false) {
         this.client = await this.connect(start);
-        if (!this.client) throw new InputError("OpenCode is not running. Choose Start OpenCode.");
+        if (!this.client) throw new AIError("service-offline", "OpenCode is not running. Choose Start OpenCode.", "start");
         return this.client;
     }
     async refresh(start = false) {
+        if (this.refreshPending) {
+            await this.refreshPending;
+            if (!start) return;
+        }
+        const pending = this.refreshCatalog(start);
+        this.refreshPending = pending;
+        try { await pending; }
+        finally { if (this.refreshPending === pending) this.refreshPending = null; }
+    }
+    async refreshCatalog(start = false) {
+        this.send("connection", { state: "checking" });
         try {
             const client = await this.clientFor(start);
             const [models, defaultModel, providers, sessions, active, projects, asks] = await Promise.all([
@@ -157,21 +192,24 @@ export class AIController {
                 } catch { attentionComplete = false; }
             }));
             this.sessions = work.map(s => publicSession(s, active, attention));
-            this.send("catalog", { connected: true, models: this.models, defaultModel: this.defaultModel,
+            this.catalog = { connected: true, models: this.models, defaultModel: this.defaultModel,
                 projects: this.projects,
                 providers: providers.data.map(p => ({ id: p.id, name: p.name, activation: p.activation })),
                 sessions: this.sessions, more: !!sessions.cursor?.next, attentionComplete,
-                asks: asks.data.filter(s => s.metadata?.["atelier-kind"] === "ask").map(s => publicSession(s, active)) });
-        } catch {
-            this.send("catalog", { connected: false, models: [], defaultModel: null, providers: [],
-                projects: [], sessions: [], asks: [],
-                message: "OpenCode unavailable or incompatible. Start or refresh OpenCode; run ./setup.sh ai if the client needs updating." });
+                asks: asks.data.filter(s => s.metadata?.["atelier-kind"] === "ask").map(s => publicSession(s, active)),
+                stale: false, checkedAt: new Date().toISOString(), issue: null };
+            this.send("catalog", this.catalog);
+        } catch (error) {
+            const issue = publicError(error);
+            this.send("catalog", { models: [], defaultModel: null, providers: [],
+                projects: [], sessions: [], asks: [], ...this.catalog,
+                connected: false, stale: !!this.catalog, issue, message: issue.message });
         }
     }
     selectedModel(value) {
         const model = modelRef(value);
         if (!this.models.some(m => m.id === model.id && m.providerID === model.providerID))
-            throw new InputError("Model is no longer available. Refresh and choose it again. No fallback was used.");
+            throw new AIError("model-unavailable", "Model is no longer available. Refresh and choose it again. No fallback was used.", "settings");
         return model;
     }
     async preferences(request) {
@@ -291,9 +329,8 @@ export class AIController {
             if (controller.signal.aborted) return;
             // Raw provider/API errors can contain prompts, headers and credentials.
             // Reject the action so the bridge reports ok:false, never silent success.
-            throw new InputError(error.name === "InvalidRequestError"
-                ? "OpenCode rejected the Ask request (InvalidRequestError). Nothing was resubmitted. Open the conversation in OpenCode to check its state."
-                : "Question failed or its outcome is unknown. Nothing was resubmitted. Open the conversation in OpenCode to check its state.");
+            const issue = publicError(error);
+            throw new AIError(issue.code, issue.message, issue.recovery);
         } finally {
             this.askPending = null; this.askSessionID = "";
             this.send("ask-busy", { busy: false });

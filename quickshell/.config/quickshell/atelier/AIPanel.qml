@@ -8,9 +8,7 @@ ColumnLayout {
     required property var shell
     readonly property var service: shell.aiService
     readonly property int panelHeight: 760
-    implicitHeight: 710 + (service.message ? 80 : 0)
-        + (service.mode === "ask" && service.asks.length > 0 ? 44 : 0)
-        + (service.mode === "settings" ? Math.max(0, service.providers.length - 4) * 24 : 0)
+    readonly property var issue: service.actionIssue || service.connectionIssue || null
     property bool creating: false
     property var newModel: null
     property string workSearch: service.filter
@@ -35,6 +33,11 @@ ColumnLayout {
                 root.service.selectedModel = root.service.chat.model;
             Qt.callLater(root.focusInitial);
         }
+        function onWorkFinished(action, ok) {
+            if (action === "create" && ok) {
+                root.creating = false; root.workSearch = ""; Qt.callLater(root.focusInitial);
+            }
+        }
     }
     function dismiss() {
         if (!creating) return false;
@@ -48,26 +51,81 @@ ColumnLayout {
     Shortcut { sequence: "Ctrl+L"; onActivated: root.focusInitial() }
     Shortcut { sequence: "Ctrl+Return"; onActivated: {
         if (service.mode === "ask") service.submitAsk();
-        else if (service.mode === "work" && !root.creating && service.selectedSession && service.workDraft.trim())
+        else if (service.mode === "work" && service.canWork && !root.creating && service.selectedSession && service.workDraft.trim())
             service.work("prompt", { id: service.selectedSession.id, prompt: service.workDraft });
     } autoRepeat: false }
     RowLayout {
         Layout.fillWidth: true
-        Label { text: "AI"; font.pixelSize: 22; font.weight: Font.DemiBold; Layout.fillWidth: true }
+        Label { text: "AI Ask and Work"; font.pixelSize: 22; font.weight: Font.DemiBold; Layout.fillWidth: true }
         ActionButton { text: "Ask"; selected: service.mode === "ask"; showShortcut: true; hintShortcut: "Alt+A"; onClicked: { service.mode = "ask"; root.focusInitial(); } }
         ActionButton { text: "Work"; selected: service.mode === "work"; showShortcut: true; hintShortcut: "Alt+W"; onClicked: { service.mode = "work"; root.focusInitial(); } }
-        ActionButton { id: settingsButton; text: "Settings"; selected: service.mode === "settings"; onClicked: service.mode = "settings" }
+        ActionButton { id: settingsButton; objectName: "ai-settings"; text: "Settings"; selected: service.mode === "settings"; onClicked: service.mode = "settings" }
     }
-    Controls.ComboBox {
+    RowLayout {
+        Layout.fillWidth: true
+        Label {
+            objectName: "ai-connection-status"
+            text: service.statusLabel + (service.stale ? " · cached results" : "")
+            color: service.connected && service.models.length ? Theme.good : service.connected ? Theme.accent : Theme.muted
+            font.pixelSize: 12; Layout.fillWidth: true
+        }
+        Label {
+            text: service.lastSynced ? "Synced " + Qt.formatDateTime(new Date(service.lastSynced), "HH:mm") : ""
+            color: Theme.muted; font.pixelSize: 11
+        }
+    }
+    Label {
+        visible: service.connected && service.liveState === "disconnected"
+        text: "Live updates paused. Refresh to resync; prompts are never replayed."
+        color: Theme.accent; font.pixelSize: 12; Layout.fillWidth: true; wrapMode: Text.WordWrap; elide: Text.ElideNone
+    }
+    Rectangle {
+        visible: !!service.message || !service.connected
+        Layout.fillWidth: true; implicitHeight: recovery.implicitHeight + 24
+        color: Theme.raised; radius: 7; border.color: Theme.line
+        ColumnLayout {
+            id: recovery
+            anchors { left: parent.left; right: parent.right; top: parent.top; margins: 12 }
+            spacing: 8
+            Label {
+                objectName: "ai-recovery-message"
+                text: service.message || (root.issue ? root.issue.message : "Connect to OpenCode to discover models and sessions. Your drafts stay here.")
+                color: service.messageKind === "error" ? Theme.dangerText : Theme.muted
+                Layout.fillWidth: true; wrapMode: Text.WordWrap; elide: Text.ElideNone
+            }
+            RowLayout {
+                visible: !!root.issue && (["setup", "connect", "settings"].includes(root.issue.recovery) || !service.started)
+                ActionButton {
+                    objectName: "ai-review-setup"
+                    text: "Review AI setup…"; visible: !!root.issue && (root.issue.recovery === "setup" || !service.started)
+                    onClicked: shell.open("updates", shell.menuScreen)
+                }
+                ActionButton {
+                    text: "Connect provider…"; visible: !!root.issue && root.issue.recovery === "connect"
+                    enabled: service.started; onClicked: service.send("connect")
+                }
+                ActionButton {
+                    text: "Choose model"; visible: !!root.issue && root.issue.recovery === "settings"
+                    onClicked: service.mode = "settings"
+                }
+            }
+        }
+    }
+    SelectField {
         id: modelPicker
+        objectName: "ai-model"
         visible: service.mode !== "work"
         Layout.fillWidth: true
         model: [{ label: "OpenCode default", id: "", providerID: "" }].concat(service.models); textRole: "label"
         currentIndex: service.selectedModel ? (
             service.models.findIndex(m => m.id === service.selectedModel.id && m.providerID === service.selectedModel.providerID) < 0 ? -1
             : service.models.findIndex(m => m.id === service.selectedModel.id && m.providerID === service.selectedModel.providerID) + 1) : 0
-        enabled: !service.askBusy && (!service.chat.messages.length || service.mode === "settings")
+        enabled: service.canWork && !service.askBusy && !service.loadRequest
+            && (!service.chat.messages.length || service.mode === "settings")
         Accessible.name: "Ask model"
+        Accessible.description: service.chat.messages.length && service.mode !== "settings"
+            ? "This conversation keeps its model. Start a new conversation to change it."
+            : "Choose a model without submitting a question. Alt+Down opens the list."
         displayText: currentIndex < 0 ? "Choose an available model" : currentText
         onActivated: index => service.selectedModel = index > 0 ? service.models[index - 1] : null
     }
@@ -92,20 +150,20 @@ ColumnLayout {
             text: "Save Ask defaults to apply. Changes affect subsequent questions, not an answer already running."
         }
         RowLayout {
-            ActionButton { text: "Connect providers ↗"; onClicked: service.send("connect") }
-            ActionButton { text: "Provider configuration ↗"; onClicked: service.send("edit-config") }
+            ActionButton { text: "Connect providers ↗"; enabled: service.started; onClicked: service.send("connect") }
+            ActionButton { text: "Provider configuration ↗"; enabled: service.started; onClicked: service.send("edit-config") }
         }
         RowLayout {
-            ActionButton { text: "Provider guide ↗"; onClicked: service.send("provider-config") }
+            ActionButton { text: "Provider guide ↗"; enabled: service.started; onClicked: service.send("provider-config") }
             ActionButton {
                 objectName: "ai-save-defaults"
-                text: "Save Ask defaults"; enabled: !service.askBusy
+                text: "Save Ask defaults"; enabled: service.canWork && !service.askBusy
                 onClicked: service.send("preferences", { model: service.selectedModel, allowWeb: service.settingsAllowWeb })
             }
         }
         Repeater {
             model: service.providers
-            Label { required property var modelData; text: modelData.name + "  " + modelData.activation; color: Theme.muted }
+            Label { required property var modelData; text: modelData.name + "  " + modelData.activation; color: Theme.muted; Layout.fillWidth: true; wrapMode: Text.WordWrap; elide: Text.ElideNone }
         }
         Item { Layout.fillHeight: true }
         Label {
@@ -118,15 +176,22 @@ ColumnLayout {
         Layout.fillWidth: true; Layout.fillHeight: true; spacing: 10
         RowLayout {
             Layout.fillWidth: true
-            Label { text: service.targetLabel; color: Theme.muted; Layout.fillWidth: true; font.pixelSize: 12 }
-            ActionButton { text: "New question"; enabled: !service.askBusy; onClicked: { service.send("new"); service.draft = ""; } }
+            Label { text: service.targetLabel; color: Theme.muted; Layout.fillWidth: true; font.pixelSize: 12; wrapMode: Text.WordWrap; elide: Text.ElideNone }
+            ActionButton {
+                objectName: "ai-new-conversation"; text: "New conversation"
+                enabled: service.connected && !service.askBusy && !service.loadRequest
+                hint: "Start a separate conversation without discarding your draft"
+                onClicked: service.newQuestion()
+            }
         }
         ListView {
             id: conversation
             Layout.fillWidth: true; Layout.fillHeight: true; Layout.minimumHeight: 140
             clip: true; spacing: 12
             model: service.chat.messages
-            onCountChanged: Qt.callLater(() => conversation.positionViewAtEnd())
+            property bool followTail: true
+            onMovementEnded: followTail = atYEnd
+            onContentHeightChanged: if (followTail) Qt.callLater(() => conversation.positionViewAtEnd())
             Controls.ScrollBar.vertical: ScrollHandle {}
             delegate: ColumnLayout {
                 required property var modelData
@@ -137,6 +202,7 @@ ColumnLayout {
                     text: modelData.text; readOnly: true; selectByMouse: true
                     wrapMode: TextEdit.Wrap; textFormat: TextEdit.PlainText
                     color: Theme.text; font.family: Theme.font; font.pixelSize: 13
+                    selectionColor: Theme.accent; selectedTextColor: Theme.background
                     background: null
                     Accessible.name: modelData.role === "user" ? "Your question" : "AI answer"
                 }
@@ -148,34 +214,52 @@ ColumnLayout {
                 width: parent.width
             }
         }
-        Controls.TextArea {
-            id: prompt
-            objectName: "ai-prompt"
+        ActionButton {
+            visible: conversation.count > 0 && !conversation.atYEnd
+            text: "Latest message ↓"
+            onClicked: { conversation.followTail = true; conversation.positionViewAtEnd(); }
+        }
+        Controls.ScrollView {
             Layout.fillWidth: true; Layout.preferredHeight: 94
-            text: service.draft
-            onTextChanged: if (activeFocus) { service.pendingSubmit = false; service.draft = text; }
-            placeholderText: "Ask a question…"
-            wrapMode: TextEdit.Wrap; selectByMouse: true
-            color: Theme.text; placeholderTextColor: Theme.muted; font.family: Theme.font
-            Accessible.name: "AI question"
-            Keys.onEscapePressed: event => { if (!event.isAutoRepeat && !root.dismiss()) shell.close(); }
-            background: Rectangle { radius: 7; color: Theme.background; border.color: prompt.activeFocus ? Theme.accent : Theme.line; border.width: prompt.activeFocus ? 2 : 1 }
+            clip: true
+            Controls.ScrollBar.horizontal.policy: Controls.ScrollBar.AlwaysOff
+            Controls.ScrollBar.vertical: ScrollHandle {}
+            TextEditor {
+                id: prompt
+                objectName: "ai-prompt"
+                text: service.draft
+                onTextChanged: if (activeFocus && text !== service.draft) {
+                    service.pendingSubmit = false; service.pendingLaunch = null; service.draft = text;
+                }
+                placeholderText: "Ask a question…  Ctrl+Enter to send"
+                Accessible.name: "AI question"
+                Keys.onEscapePressed: event => { if (!event.isAutoRepeat && !root.dismiss()) shell.close(); }
+            }
+        }
+        Label {
+            visible: !!service.askBlocker && !service.askBusy
+            text: service.askBlocker; color: Theme.muted; font.pixelSize: 12
+            Layout.fillWidth: true; wrapMode: Text.WordWrap; elide: Text.ElideNone
         }
         RowLayout {
             Layout.fillWidth: true
             ActionButton {
                 text: service.askBusy ? "Thinking…" : "Ask"
-                enabled: service.connected && service.initialized && !service.askBusy && service.draft.trim().length > 0
+                objectName: "ai-send"
+                enabled: service.canAsk && !service.askBusy && service.draft.trim().length > 0
                 showShortcut: true; hintShortcut: "Ctrl+Enter"; onClicked: service.submitAsk()
             }
-            ActionButton { text: "Interrupt"; visible: service.askBusy; onClicked: service.send("cancel") }
+            ActionButton {
+                text: service.cancelRequest ? "Interrupting…" : "Interrupt"; visible: service.askBusy
+                enabled: service.connected && !service.cancelRequest; onClicked: service.interruptAsk()
+            }
             Item { Layout.fillWidth: true }
-            ActionButton { text: "Open in OpenCode"; enabled: !!service.chat.id && !service.workBusy; onClicked: service.work("open", { id: service.chat.id }) }
+            ActionButton { text: "Open in OpenCode"; enabled: service.canWork && !!service.chat.id && !service.workBusy; onClicked: service.work("open", { id: service.chat.id }) }
         }
-        Controls.ComboBox {
+        SelectField {
             visible: service.asks.length > 0
             Layout.fillWidth: true; model: service.asks; textRole: "title"; currentIndex: -1
-            enabled: !service.askBusy
+            enabled: service.canWork && !service.askBusy && !service.loadRequest
             Accessible.name: "Recent Ask conversations"
             displayText: "Resume a recent Ask conversation"
             onActivated: index => service.send("load", { id: service.asks[index].id })
@@ -209,24 +293,23 @@ ColumnLayout {
         ColumnLayout {
             visible: root.creating
             Layout.fillWidth: true; spacing: 8
-            Controls.ComboBox {
+            SelectField {
                 Layout.fillWidth: true; model: service.projects; textRole: "name"
                 currentIndex: -1; displayText: currentIndex < 0 ? "Choose a known project" : currentText
                 Accessible.name: "Work project"
                 onActivated: index => directory.text = service.projects[index].directory
             }
             SearchField { id: directory; Layout.fillWidth: true; placeholderText: "Or enter an absolute project directory"; Accessible.name: "New work directory" }
-            Controls.ComboBox {
+            SelectField {
                 Layout.fillWidth: true
                 model: [{ label: "OpenCode's project default", id: "", providerID: "" }].concat(service.models)
                 textRole: "label"; Accessible.name: "New work model"
                 onActivated: index => root.newModel = index > 0 ? service.models[index - 1] : null
             }
             ActionButton {
-                text: "Create session"; enabled: directory.text.trim().length > 0 && !service.workBusy
+                text: service.workBusy ? "Creating…" : "Create session"; enabled: service.canWork && directory.text.trim().length > 0 && !service.workBusy
                 onClicked: {
-                    root.workSearch = ""; workFilter.text = "";
-                    service.work("create", { directory: directory.text, model: root.newModel }); root.creating = false;
+                    service.work("create", { directory: directory.text, model: root.newModel });
                 }
             }
             Label { Layout.fillWidth: true; color: Theme.muted; wrapMode: Text.WordWrap; text: "Creation does not run a prompt. Project instructions and OpenCode permissions apply when work begins."; font.pixelSize: 11 }
@@ -250,33 +333,38 @@ ColumnLayout {
                 Keys.onUpPressed: Focus.row(workList, index - 1)
                 contentItem: ColumnLayout {
                     Label { text: modelData.title; Layout.fillWidth: true }
-                    Label { text: modelData.status + "   " + modelData.directory; color: Theme.muted; font.pixelSize: 11; Layout.fillWidth: true }
+                    Label { text: modelData.status + "   " + modelData.directory; color: modelData.status === "Needs attention" || modelData.status === "Failed" ? Theme.dangerText : modelData.status === "Working" ? Theme.accent : Theme.muted; font.pixelSize: 11; Layout.fillWidth: true }
                 }
             }
-            Label { anchors.centerIn: parent; visible: workList.count === 0; text: "No matching sessions"; color: Theme.muted }
+            Label { anchors.centerIn: parent; visible: workList.count === 0; text: !service.connected ? "Reconnect to check work sessions" : root.workSearch ? "No matching sessions" : "No work sessions yet"; color: Theme.muted }
         }
         Label {
             visible: !!service.selectedSession
             Layout.fillWidth: true; color: Theme.muted; font.pixelSize: 11; wrapMode: Text.WordWrap
-            text: service.selectedSession ? service.selectedSession.title + "   " + service.selectedSession.status
+            text: service.selectedSession ? "Send to: " + service.selectedSession.title + "   " + service.selectedSession.status
                 + (service.selectedSession.model ? "   " + service.selectedSession.model.providerID + " / " + service.selectedSession.model.id : "") : ""
         }
-        SearchField {
-            Layout.fillWidth: true; visible: !root.creating
-            placeholderText: "Instructions or follow-up for the selected session…"
-            text: service.workDraft; Accessible.name: "OpenCode session instructions"
-            onTextChanged: if (activeFocus) service.workDraft = text
+        Controls.ScrollView {
+            Layout.fillWidth: true; Layout.preferredHeight: 80; visible: !root.creating; clip: true
+            Controls.ScrollBar.horizontal.policy: Controls.ScrollBar.AlwaysOff
+            Controls.ScrollBar.vertical: ScrollHandle {}
+            TextEditor {
+                objectName: "ai-work-prompt"
+                placeholderText: "Instructions for the selected session…  Ctrl+Enter to send"
+                text: service.workDraft; Accessible.name: "OpenCode session instructions"
+                onTextChanged: if (activeFocus && text !== service.workDraft) service.workDraft = text
+            }
         }
         RowLayout {
             visible: !root.creating
-            ActionButton { text: "Open in OpenCode"; enabled: !!service.selectedSession && !service.workBusy; onClicked: service.work("open", { id: service.selectedSession.id }) }
+            ActionButton { text: "Open in OpenCode"; enabled: service.canWork && !!service.selectedSession && !service.workBusy; onClicked: service.work("open", { id: service.selectedSession.id }) }
             ActionButton {
-                text: "Send"; enabled: !!service.selectedSession && !!service.workDraft.trim() && !service.workBusy
+                text: service.workBusy ? "Sending…" : "Send"; enabled: service.canWork && !!service.selectedSession && !!service.workDraft.trim() && !service.workBusy
                 onClicked: service.work("prompt", { id: service.selectedSession.id, prompt: service.workDraft })
             }
             ActionButton {
                 text: "Interrupt"; dangerous: true
-                enabled: !!service.selectedSession && ["Working", "Needs attention"].includes(service.selectedSession.status) && !service.workBusy
+                enabled: service.canWork && !!service.selectedSession && ["Working", "Needs attention"].includes(service.selectedSession.status) && !service.workBusy
                 onClicked: service.work("interrupt", { id: service.selectedSession.id })
             }
         }
@@ -289,14 +377,17 @@ ColumnLayout {
     }
     RowLayout {
         Layout.fillWidth: true
-        Label { text: service.connected ? "OpenCode connected" : "OpenCode unavailable"; color: service.connected ? Theme.good : Theme.muted; font.pixelSize: 11; Layout.fillWidth: true }
-        ActionButton { text: "Start OpenCode"; visible: !service.connected; onClicked: service.send("start") }
-        ActionButton { text: "Refresh"; showShortcut: true; hintShortcut: "Alt+R"; onClicked: service.refresh() }
-    }
-    Label {
-        visible: !!service.message
-        Layout.fillWidth: true; text: service.message; color: Theme.muted
-        wrapMode: Text.WordWrap; elide: Text.ElideNone; font.pixelSize: 12
+        Label { text: "Refresh reads status only. It never resends a prompt."; color: Theme.muted; font.pixelSize: 11; Layout.fillWidth: true; wrapMode: Text.WordWrap; elide: Text.ElideNone }
+        ActionButton {
+            text: "Start OpenCode"; visible: !service.connected && !!root.issue && root.issue.recovery === "start"
+            enabled: service.started && !service.refreshing; onClicked: service.startService()
+        }
+        ActionButton {
+            objectName: "ai-refresh"
+            text: !service.started ? "Reconnect" : service.refreshing ? "Checking…" : "Refresh"
+            enabled: !service.refreshing
+            showShortcut: true; hintShortcut: "Alt+R"; onClicked: service.refresh()
+        }
     }
     Label { Layout.fillWidth: true; text: "Tab / Shift+Tab  Controls     Ctrl+Enter  Send     Esc  Back / close"; color: Theme.good; font.pixelSize: 11; wrapMode: Text.WordWrap }
 }

@@ -32,6 +32,22 @@ ShellRoot {
         property bool askBusy: false
         property bool workBusy: false
         property bool connected: true
+        property bool started: true
+        property bool refreshing: false
+        property bool stale: false
+        property string liveState: "live"
+        property string lastSynced: "2026-11-29T12:00:00Z"
+        property var connectionIssue: null
+        property var actionIssue: null
+        property string messageKind: "info"
+        property int loadRequest: 0
+        property int cancelRequest: 0
+        property bool canAsk: connected && initialized
+        property bool canWork: connected && initialized
+        property string statusLabel: connected ? "OpenCode connected" : "OpenCode unavailable"
+        property string askBlocker: ""
+        property var pendingLaunch: null
+        signal workFinished(string action, bool ok)
         property bool initialized: true
         property bool allowWeb: true
         property bool settingsAllowWeb: true
@@ -46,6 +62,9 @@ ShellRoot {
             if (action === "preferences") allowWeb = extra.allowWeb;
         }
         function refresh() { send("refresh"); }
+        function startService() { send("start"); }
+        function newQuestion() { send("new"); chat = { messages: [] }; }
+        function interruptAsk() { send("cancel"); }
         function submitAsk() { if (!askBusy && draft.trim()) send("ask", { prompt: draft }); }
         function work(action, extra) { if (!workBusy) send(action, extra); }
     }
@@ -73,17 +92,31 @@ ShellRoot {
         function filter(value: string): void { panel.workSearch = value; }
         function busy(): void { service.askBusy = true; service.workBusy = true; }
         function newWork(): void { panel.creating = true; }
+        function workResult(action: string, ok: bool): void { service.workFinished(action, ok); }
         function settings(): void { service.mode = "settings"; }
         function focusControl(name: string): void {
             const found = find(panel, name);
             if (found) found.forceActiveFocus(Qt.TabFocusReason);
+        }
+        function mouseFocus(name: string): void {
+            const found = find(panel, name);
+            if (found) keyboard.mouseClick(found, found.width / 2, found.height / 2);
         }
         function status(): string {
             return JSON.stringify({ mode: service.mode, draft: service.draft, requests: service.requests,
                 selected: service.selectedSession ? service.selectedSession.id : "", creating: panel.creating,
                 panel: fake.panel, focused: window.contentItem.Window.activeFocusItem
                     ? window.contentItem.Window.activeFocusItem.objectName : "",
-                allowWeb: service.allowWeb, settingsAllowWeb: service.settingsAllowWeb });
+                allowWeb: service.allowWeb, settingsAllowWeb: service.settingsAllowWeb,
+                popup: find(panel, "ai-model").popup.visible,
+                popupColor: String(find(panel, "ai-model").popup.background.color),
+                fieldColor: String(find(panel, "ai-model").background.color),
+                expectedPanel: String(Atelier.Theme.panel), expectedField: String(Atelier.Theme.background),
+                promptOutline: find(panel, "ai-prompt").background.border.width,
+                promptVisual: find(panel, "ai-prompt").keyboardFocus,
+                promptFocus: find(panel, "ai-prompt").activeFocus,
+                promptReason: find(panel, "ai-prompt").focusReason,
+                model: service.selectedModel });
         }
     }
     function find(item, name) {

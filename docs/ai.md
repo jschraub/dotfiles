@@ -30,7 +30,8 @@ panel, discovering models and filtering sessions never submit prompts.
 - `!` opens Ask.
 - `! explain fractional scaling`, then Enter, starts a **new** conversation.
 - Follow-ups in the panel continue that conversation.
-- **New question** leaves the old conversation in OpenCode.
+- **New conversation** leaves the old conversation in OpenCode and keeps an
+  unsent draft.
 - **Recent Ask conversations** resumes a previous Ask session.
 - **Open in OpenCode** opens the same session in Ghostty, not a copied transcript.
 
@@ -96,6 +97,30 @@ Atelier does not resend prompts after an ambiguous disconnect. Message/session
 IDs are generated before submission. OpenCode and provider runtimes retain their
 own retry, logging and history policies.
 
+### Connection status and recovery
+
+The header distinguishes the bridge, OpenCode connection and missing models.
+The last successful sync time is shown. Failed refreshes keep the previous
+catalog marked as cached instead of pretending that sessions disappeared.
+Live-event disconnection is reported separately from service unavailability.
+
+**Refresh / Reconnect** restarts a stopped bridge and resynchronizes existing
+state. It never resubmits an Ask or Work prompt. A known Ask conversation is
+loaded by session ID after a bridge restart. Unknown outcomes retain the draft
+and tell you to inspect OpenCode before explicitly sending again. An initial
+offline result cancels a launcher-deferred submission; later recovery cannot
+send it unexpectedly.
+
+Errors distinguish missing runtime, incompatible API, service authentication,
+provider sign-in, rate limits and timeouts using fixed, sanitized messages.
+Relevant failures offer **Review AI setup**, **Connect provider**, or **Choose
+model**. No model fallback, automatic provider login, service restart or prompt
+retry is used. **Start OpenCode** remains an explicit action.
+
+Metadata reads are bounded. A stalled bridge status request releases the UI
+after 45 seconds, preserving drafts and requiring explicit reconnection.
+Inference has no arbitrary short timeout. Interrupt remains explicit.
+
 ## Work
 
 `!work dotfiles` filters sessions by title or directory. Ask sessions are kept
@@ -114,7 +139,7 @@ Resolve **Needs attention** in OpenCode. Status reflects the main session in
 the local service, not a cross-machine job scheduler.
 
 The dashboard reads up to 100 recent top-level sessions. It subscribes to native
-events while visible and refreshes periodically in Work. It resynchronizes after
+events while visible and refreshes every 15 seconds in Ask and Work. It resynchronizes after
 a disconnect, without replaying actions. Metadata reads do not activate old
 projects just to inspect approvals: attention checks are limited to currently
 running locations, with incomplete status labelled.
@@ -143,6 +168,8 @@ independently on each machine.
 | Ctrl+Enter | Submit a question or send instructions to the selected Work session |
 | Ctrl+L | Focus the prompt/session filter |
 | Alt+R | Refresh metadata and the selected idle Ask conversation |
+| Alt+Down | Open a focused model/project/conversation dropdown |
+| Enter in an editor | Insert a newline, without sending |
 | Tab / Shift+Tab | Move between controls |
 | Esc | Leave New work, then close the panel |
 
@@ -154,6 +181,12 @@ displayed as plain, selectable text and is never executed as desktop commands.
 The AI worker starts lazily and is separate from the system-control adapter and
 file-search worker. Long questions cannot occupy the volume/power command queue.
 No extra systemd daemon, model download or GPU warm-up is installed.
+
+The panel uses shared graphite dropdowns and editors, amber selections and green
+shortcut hints. Editor outlines indicate keyboard focus only. Both prompts and
+Work instructions support multiline input. Creating Work keeps its form open
+after a failure. Scrolling up in an answer no longer forces you back to the end;
+**Latest message** returns to the bottom.
 
 References: [OpenCode API](https://opencode.ai/docs/api),
 [client/service discovery](https://opencode.ai/docs/build/client),

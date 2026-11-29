@@ -2,6 +2,8 @@ singleton Theme 1.0 Theme.qml
 Label 1.0 Label.qml
 ActionButton 1.0 ActionButton.qml
 SearchField 1.0 SearchField.qml
+SelectField 1.0 SelectField.qml
+TextEditor 1.0 TextEditor.qml
 ScrollHandle 1.0 ScrollHandle.qml
 Bar 1.0 Bar.qml
 BarControls 1.0 BarControls.qml

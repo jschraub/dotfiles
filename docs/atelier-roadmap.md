@@ -51,3 +51,12 @@ of putting every control ahead of apps. It supports conservative typo/acronym
 matching and stable ties without storing query or launch history. Immediate
 power actions retain literal matching only. See [command-ranking.md](command-ranking.md).
 Pinning remains separate work.
+
+## AI status and recovery
+
+The AI panel now distinguishes bridge/service failures, stale catalogs, live
+updates and missing models. Refresh reconnects without replaying requests,
+restores known Ask sessions, and preserves unsent Ask/Work drafts. Shared
+dropdown/editor styling and multiline instructions follow the desktop palette
+and keyboard-focus policy. See [ai.md](ai.md). Provider inference and real
+authentication flows remain machine-local checks.
