@@ -15,6 +15,7 @@ ShellRoot {
     property var commandController: controlActions
     property var fileService: files
     property var aiService: ai
+    property var updateService: updates
     property var bindings: []
     property var bindingContext: ({ tabs: [], tools: [], selected: "desktop" })
     property int bindingRequest: 0
@@ -59,6 +60,8 @@ ShellRoot {
         if (panel === "network") send("networks");
         ai.visibility(panel === "ai");
         if (panel === "ai") ai.prepare(ai.mode, "", "", false, null);
+        updates.visibility(panel === "updates");
+        if (panel === "updates") updates.prepare();
         if (panel !== "launcher") files.hide();
     }
     function showAI(mode, draft, query, submit, model) {
@@ -66,6 +69,7 @@ ShellRoot {
         panel = "ai"; message = "";
         files.hide();
         ai.prepare(mode || "ask", draft || "", query || "", !!submit, model);
+        updates.visibility(false);
     }
     function refreshBindings() {
         bindingContext = { tabs: [], tools: [], selected: "desktop" };
@@ -82,7 +86,7 @@ ShellRoot {
         message = "";
         send("power", { choice: choice });
     }
-    function close() { panel = ""; message = ""; files.hide(); ai.visibility(false); }
+    function close() { panel = ""; message = ""; files.hide(); ai.visibility(false); updates.visibility(false); }
     function receive(line) {
         try {
             const event = JSON.parse(line);
@@ -130,7 +134,7 @@ ShellRoot {
     IpcHandler {
         target: "shell"
         function toggle(name: string): void {
-            if (["launcher", "ai", "bindings", "audio", "audioDevices", "bluetooth", "media", "tray", "network", "calendar", "notifications", "power", "clipboard", "sharing"].includes(name)) root.open(name);
+            if (["launcher", "ai", "updates", "bindings", "audio", "audioDevices", "bluetooth", "media", "tray", "network", "calendar", "notifications", "power", "clipboard", "sharing"].includes(name)) root.open(name);
         }
         function showOsd(kind: string, percent: int, muted: bool): void { osd.show(kind, percent, muted); }
         function wallpaperReady(): bool {
@@ -181,6 +185,7 @@ ShellRoot {
     CommandControls { id: controlActions; shell: root }
     FileService { id: files; onOpened: if (root.panel === "launcher") root.close() }
     AIService { id: ai; shell: root }
+    UpdateService { id: updates }
     Variants {
         model: root.testing ? [] : Quickshell.screens
         Bar {

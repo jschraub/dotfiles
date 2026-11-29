@@ -1,0 +1,100 @@
+# Atelier regression checks
+
+Run from this checkout. Nothing here updates packages, stows configuration,
+restarts the shared OpenCode service or enables hardware features.
+
+```sh
+python -B scripts/test_atelier.py --list
+python -B scripts/test_atelier.py core
+python -B scripts/test_atelier.py api
+python -B scripts/test_atelier.py ui
+python -B scripts/test_atelier.py all --report /tmp/opencode/atelier-results.json
+```
+
+## What each tier proves
+
+| Tier | Boundary | Requirements |
+| --- | --- | --- |
+| `core` | Existing unit and integration tests, including disposable Git repositories/homes for setup and updater safety | Python; individual tests report optional missing tools as skipped |
+| `api` | Atelier controller → pinned official client → real OpenCode request validation | Node, OpenCode 2.4.x, installed pinned Atelier client |
+| `ui` | Rendered command center and AI panel, keyboard navigation, missing icons, shortcut tabs, contrast checks | Node, Quickshell and its Qt/QML dependencies |
+
+API and UI checks fail if prerequisites are missing or a selected test skips.
+Core reports skipped checks individually. A green run means the selected
+automated checks passed, not that physical hardware has been tested.
+The JSON report records passed counts, failed test IDs, skips and manual gaps.
+
+### API isolation
+
+The API tier starts `opencode serve` on an ephemeral loopback port with a
+temporary HOME, XDG directories, database and random password. Its subprocess
+environment is allowlisted. It never discovers the user's shared service or
+loads their provider credentials, MCP servers or plugins.
+
+The only provider is a dummy queue-only fixture. At the client's prompt boundary,
+the harness adds the documented `resume: false` flag. Ask and Work requests still
+pass through the real client and server, with their IDs and other generated
+fields unchanged. The suite checks that each message is queued exactly once,
+that no assistant messages exist, and that output-token counts stay zero.
+It explicitly verifies that the old `msgFixture` ID is rejected.
+
+The pinned client normally comes from `./setup.sh ai`. CI installs the lockfile
+into a temporary directory and sets `ATELIER_AI_CLIENT` to that `client.mjs`.
+The server is terminated after the suite, including on failure.
+Only fixture sessions and configuration are created.
+
+### UI isolation
+
+The UI tier uses Qt's offscreen platform and software renderer, with no
+Wayland session or real desktop actions. Fake services record actions instead
+of changing audio, Bluetooth, power or sessions.
+
+Coverage includes:
+
+- AI and launcher keyboard workflows at 1×, 1.5× and 2×.
+- Built-in and missing native icons without a desktop icon theme.
+- Rejected Ask submissions: visible error, restored draft, cleared busy state,
+  no replay on refresh/close.
+- A stopped AI bridge and an unavailable OpenCode service.
+- Desktop update panel at 1×, 1.5× and 2×: opening without a fetch, explicit
+  checks, reviewed terminal handoff, keyboard navigation, blocked local edits,
+  visible fetch failure, and reconnects without replay.
+- Workspace shortcut tabs and text contrast.
+
+Native PanelWindow tests need a Wayland compositor. They are not silently
+substituted with an offscreen window. Run existing opt-in checks locally:
+
+```sh
+ATELIER_GUI_TESTS=1 python -B -m unittest discover -s tests -p test_atelier_power.py -v
+ATELIER_GUI_TESTS=1 python -B -m unittest discover -s tests -p test_atelier_services.py -v
+ATELIER_GUI_TESTS=1 python -B -m unittest discover -s tests -p test_accessibility.py -v
+```
+
+These use temporary fixture panels, not real power actions.
+
+The existing native all-panels smoke test also opens the update panel without
+checking or deploying:
+
+```sh
+ATELIER_GUI_TESTS=1 python -B -m unittest discover -s tests -p test_atelier_gui.py -k test_all_panels_load -v
+```
+
+## CI and machine-local checks
+
+`.github/workflows/atelier-regression.yml` runs all three tiers in an Arch
+container against OpenCode 2.4.1 and 2.4.2. It installs the official pinned client,
+uses no provider credentials and uploads the JSON coverage report. The workflow
+needs its first GitHub run before CI success can be claimed.
+
+Tests exercise both `mini-mecha` and `oki-mecha` configuration fixtures. They
+do not turn CI into either physical machine. On each machine, also run:
+
+```sh
+# Use that machine's existing profile, never the other machine's profile.
+./check-setup.sh --machine mini-mecha hyprland quickshell ai ghostty fish thunar zed opencode theme
+```
+
+Use `--machine oki-mecha` on the desktop. Keep visual inspection, native panel
+placement, suspend/resume, charging, docking, real audio/Bluetooth, casting,
+authentication, TPM recovery and screen-reader checks separate.
+Real model inference and web research remain explicit manual tests.

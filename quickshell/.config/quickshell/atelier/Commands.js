@@ -2,6 +2,7 @@
 
 const panels = [
     { id: "ai", name: "AI Ask and Work", description: "Quick questions and OpenCode work sessions", keywords: "agents models providers chatgpt claude local opencode", icon: "applications-science" },
+    { id: "updates", name: "Desktop updates", description: "Cached status, explicit checks and reviewed updates", keywords: "update upgrade deployment revision version packages", icon: "software-update-available" },
     { id: "network", name: "Wi-Fi and network", description: "Connections, Wi-Fi, VPN and connectivity", keywords: "wifi wireless internet vpn", icon: "network-wireless" },
     { id: "bluetooth", name: "Bluetooth", description: "Devices, pairing and Bluetooth power", keywords: "headphones mouse keyboard pair", icon: "bluetooth" },
     { id: "audio", name: "Sound", description: "Volume, microphone and audio controls", keywords: "audio speaker mute microphone", icon: "audio-volume-high" },

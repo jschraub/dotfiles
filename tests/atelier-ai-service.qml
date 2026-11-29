@@ -14,7 +14,7 @@ ShellRoot {
     FloatingWindow {
         implicitWidth: 820; implicitHeight: 760
         color: Atelier.Theme.panel
-        Atelier.AIPanel { anchors { fill: parent; margins: 20 } shell: fake }
+        Atelier.AIPanel { id: panel; anchors { fill: parent; margins: 20 } shell: fake }
     }
     IpcHandler {
         target: "test"
@@ -23,10 +23,18 @@ ShellRoot {
             service.prepare("ask", question, "", submit, null);
         }
         function close(): void { fake.close(); }
+        function refresh(): void { service.refresh(); }
         function status(): string {
             return JSON.stringify({ started: service.started, initialized: service.initialized,
                 connected: service.connected, busy: service.askBusy, chat: service.chat,
-                draft: service.draft, pending: service.pendingSubmit, message: service.message });
+                draft: service.draft, pending: service.pendingSubmit, message: service.message,
+                visibleText: collectText(panel) });
         }
+    }
+    function collectText(item) {
+        if (!item.visible) return [];
+        let values = typeof item.text === "string" ? [item.text] : [];
+        for (const child of item.children || []) values = values.concat(collectText(child));
+        return values;
     }
 }

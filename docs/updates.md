@@ -1,14 +1,70 @@
 # Routine desktop updates
 
+## Atelier panel
+
+Open **Super+Space**, search **Desktop updates**, and press Enter. Or run:
+
+```sh
+desktop-shell toggle updates
+```
+
+- Opening the panel or **Refresh status** (`Alt+R`) reads cached metadata only.
+- **Check for updates** (`Alt+C`) explicitly fetches `origin`. It never pulls,
+  installs, deploys or writes a successful-deployment record. Git authentication
+  is non-interactive and the fetch is bounded; failures are not retried.
+- **Review and update…** (`Alt+U`) opens a dedicated Ghostty window running
+  the existing interactive updater. Review its plan and approve any package or
+  root-owned authentication-file refresh there. Initial login/keyring migrations
+  and app removal are never part of this action.
+- The panel distinguishes the checkout, cached remote and last verified
+  deployment revisions. It shows incoming paths, missing dependencies, manual
+  setup follow-ups and the last recorded checks.
+- Local edits, conflicting profiles, unrelated history and concurrent updates
+  are not overridden. The backend revalidates before launching the terminal.
+
+The worker starts lazily and stays separate from the desktop-control backend.
+Only an open update terminal or active deployment triggers periodic cached
+status reads while the panel is visible. Disconnects never replay actions.
+Closing the panel does not terminate an update terminal.
+
+After completion, read the verified deployment record in the panel. A Ghostty
+exit code is not treated as proof of success. The terminal keeps the updater's
+output visible until Enter is pressed. If updated updater code asks for a rerun,
+close that terminal and select **Review and update…** again.
+No failed deployment or cancelled approval advances the success record.
+
+## Terminal commands
+
 After initial setup, run as your normal desktop user:
 
 ```sh
 cd ~/dotfiles
+./update.sh --status   # revisions, cached incoming changes, explicit setup follow-ups
+./update.sh --status --json  # same inspection for tooling
 ./update.sh --dry-run  # local plan, generated-theme/config checks, Stow simulation
 ./update.sh --check    # also audit the installed configuration
 ./update.sh            # review, fetch/fast-forward, review the plan, apply and audit
 ./update.sh --non-interactive  # routine updates without confirmation/authentication prompts
 ```
+
+`--status` distinguishes the checkout revision from the last **verified**
+deployment. Linked files can auto-reload after a pull, before setup and audits
+have completed. The status command never calls that a verified deployment.
+It reads cached `origin/main` metadata only, does not fetch, and reports local
+edits or profile conflicts as blockers without changing them.
+AI runtime and Thunar setup changes include explicit manual setup commands.
+Those commands are suggestions for review, never executed by status inspection.
+If preflight prevents reading the deployment record, the result says it is
+unknown rather than claiming no record exists. JSON inspection exits successfully
+when it can produce a report; inspect `blockers` before offering update actions.
+
+After deployment, the existing updater validates configuration, checks the live
+shell where available, and audits the installed scope before recording success.
+New success records include a timestamp and individual results for configuration,
+the installed-scope audit, Hyprland runtime and Quickshell health. Checks unavailable
+outside a graphical session are recorded as `not-tested`, not passed.
+Hardware/authentication checks remain manual. See [testing.md](testing.md) for
+the regression suite and its coverage limits.
 
 `upall` now calls `update.sh` after its repository/AUR/Flatpak updates, before
 refreshing Cachy-Update. It passes `--non-interactive`, skipping routine confirmations

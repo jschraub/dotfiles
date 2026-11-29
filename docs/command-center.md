@@ -7,7 +7,10 @@ controls rank above their panels. Within each result type, exact names/aliases
 and name prefixes rank first. No-match queries stay local and do nothing on Enter.
 
 Panel results include Wi-Fi/network, Bluetooth, sound, audio devices, sharing,
-keyboard shortcuts, clipboard, notifications, media, calendar, power, tray and AI.
+keyboard shortcuts, clipboard, notifications, media, calendar, power, tray, AI and
+desktop updates. Opening **Desktop updates** only reads cached status. Network
+checking and reviewed deployment require separate explicit actions.
+See [updates.md](updates.md).
 Rows labelled **Panel** open the existing panels without taking an action.
 Rows labelled **Control** apply settings directly. Session actions are labelled
 **Immediate** and run on activation, without a confirmation step.

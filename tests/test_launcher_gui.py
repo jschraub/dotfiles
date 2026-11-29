@@ -16,7 +16,7 @@ QS = os.environ.get('ATELIER_QS_BINARY', shutil.which('qs') or 'qs')
 @unittest.skipUnless(os.environ.get('ATELIER_GUI_TESTS') == '1', 'opt-in: temporary command center UI')
 class LauncherGuiTest(unittest.TestCase):
     def test_keyboard_actions_panels_explicit_modes_and_no_implicit_web_search(self):
-        for scale in ('1', '2'):
+        for scale in ('1', '1.5', '2'):
             with self.subTest(scale=scale), tempfile.TemporaryDirectory() as directory, \
                     tempfile.TemporaryFile(mode='w+') as log:
                 target = Path(directory) / 'atelier'

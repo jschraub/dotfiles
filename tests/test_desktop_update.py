@@ -10,7 +10,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'scripts'))
@@ -138,6 +138,135 @@ class DesktopUpdateTest(unittest.TestCase):
             target = self.system / destination.lstrip('/')
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_bytes(contents)
+
+    def test_status_distinguishes_last_verified_checkout_and_cached_incoming_changes(self):
+        state = self.seed_state()
+        recorded = state.read_bytes()
+        revision = self.git('rev-parse', 'HEAD')
+        incoming = self.remote_commit('atelier-ai/package.json', '{"version":"fixture"}')
+        self.git('fetch', 'origin')
+        output = io.StringIO()
+        self.updater.commands.clear()
+        with redirect_stdout(output):
+            self.assertEqual(self.invoke('--status', '--json'), 0)
+        status = json.loads(output.getvalue())
+        self.assertEqual(status['checkout_revision'], revision)
+        self.assertEqual(status['last_verified_revision'], revision)
+        self.assertEqual(status['remote']['revision'], incoming)
+        self.assertEqual(status['remote']['behind'], 1)
+        self.assertTrue(status['remote']['cached'])
+        self.assertIn('atelier-ai/package.json', status['incoming_changes'])
+        self.assertIn('./setup.sh ai', [step['command'] for step in status['manual_steps']])
+        self.assertEqual(state.read_bytes(), recorded)
+        commands = '\n'.join(' '.join(command) for command in self.updater.commands)
+        for forbidden in ('git fetch ', 'git merge ', 'stow --', 'hyprctl', 'sudo', 'setup.sh'):
+            self.assertNotIn(forbidden, commands)
+        self.assertFalse(state.with_suffix('.lock').exists())
+
+    def test_status_reports_dirty_checkout_without_claiming_it_is_verified(self):
+        state = self.seed_state()
+        recorded = state.read_bytes()
+        config = self.root / 'ghostty/.config/ghostty/config'
+        config.write_text('keep this local edit\n')
+        output = io.StringIO()
+        with redirect_stdout(output):
+            self.assertEqual(self.invoke('--status', '--json'), 0)
+        status = json.loads(output.getvalue())
+        self.assertFalse(status['verified_current_checkout'])
+        self.assertFalse(status['last_verified_checked'])
+        self.assertTrue(any('local changes' in blocker for blocker in status['blockers']))
+        self.assertEqual(config.read_text(), 'keep this local edit\n')
+        self.assertEqual(state.read_bytes(), recorded)
+
+    def test_ui_open_is_cached_only_and_check_fetches_without_deploying(self):
+        state = self.seed_state()
+        before = state.read_bytes()
+        ui = update.UpdateController(self.updater)
+        ui.handle('status')
+        self.assertFalse(any(command[:2] == ['git', 'fetch'] for command in self.updater.commands))
+        self.updater.commands.clear()
+        reply = ui.handle('check')
+        self.assertEqual(reply['status']['checkout_revision'], self.git('rev-parse', 'HEAD'))
+        self.assertTrue(reply['checked_at'])
+        self.assertEqual(sum(command[:2] == ['git', 'fetch'] for command in self.updater.commands), 1)
+        self.assertEqual(state.read_bytes(), before)
+        for command in self.updater.commands:
+            self.assertNotIn(command[0], ('sudo', 'stow', 'hyprctl', 'ghostty'))
+            self.assertNotEqual(command[:2], ['git', 'merge'])
+
+    def test_ui_update_hands_off_once_to_reviewed_terminal_without_applying_in_worker(self):
+        terminal = Mock()
+        terminal.poll.return_value = None
+        spawn = Mock(return_value=terminal)
+        ui = update.UpdateController(self.updater, spawn=spawn)
+        reply = ui.handle('update')
+        self.assertTrue(reply['terminal_active'])
+        argv = spawn.call_args.args[0]
+        self.assertEqual(argv, [
+            'ghostty', '--gtk-single-instance=false', '-e', sys.executable, '-B',
+            str(self.root / 'scripts/run_desktop_update.py')
+        ])
+        with self.assertRaisesRegex(update.UpdateError, 'already open'):
+            ui.handle('update')
+        self.assertEqual(spawn.call_count, 1)
+        self.assertFalse(self.updater.state_path('mini-mecha').exists())
+        self.assertFalse(any(command[:2] == ['git', 'fetch'] for command in self.updater.commands))
+        self.assertFalse(any(command[0] in ('sudo', 'stow', 'hyprctl') for command in self.updater.commands))
+
+    def test_ui_update_revalidates_local_edits_instead_of_trusting_cached_status(self):
+        spawn = Mock()
+        ui = update.UpdateController(self.updater, spawn=spawn)
+        self.assertTrue(ui.handle('status')['status']['can_update'])
+        config = self.root / 'ghostty/.config/ghostty/config'
+        config.write_text('keep local edit\n')
+        with self.assertRaisesRegex(update.UpdateError, 'local changes'):
+            ui.handle('update')
+        spawn.assert_not_called()
+        self.assertEqual(config.read_text(), 'keep local edit\n')
+
+    def test_ui_fetch_failure_is_not_retried_and_does_not_echo_remote_credentials(self):
+        self.updater.fail_on = 'git fetch'
+        original = self.updater.run
+        attempts = []
+
+        def run(argv, **kwargs):
+            if argv[:2] == ['git', 'fetch']:
+                attempts.append(argv)
+                raise update.UpdateError('DO_NOT_EMIT_REMOTE_CREDENTIAL')
+            return original(argv, **kwargs)
+
+        self.updater.run = run
+        ui = update.UpdateController(self.updater)
+        with self.assertRaises(update.UpdateError) as error:
+            ui.handle('check')
+        self.assertIn('Nothing was installed or retried', str(error.exception))
+        self.assertNotIn('DO_NOT_EMIT', str(error.exception))
+        self.assertEqual(len(attempts), 1)
+        self.assertIsNone(ui.checked_at)
+
+    def test_ui_status_detects_a_running_updater_without_creating_success(self):
+        spawn = Mock()
+        ui = update.UpdateController(self.updater, spawn=spawn)
+        with update.update_lock(self.updater.state_path('mini-mecha')):
+            status = ui.handle('status')['status']
+            self.assertTrue(status['update_active'])
+            self.assertFalse(status['can_update'])
+            with self.assertRaises(update.UpdateError):
+                ui.handle('update')
+        spawn.assert_not_called()
+
+    def test_success_record_distinguishes_automated_checks_from_untested_runtime(self):
+        plan = self.plan()
+        with patch.dict(os.environ, WAYLAND_DISPLAY='', HYPRLAND_INSTANCE_SIGNATURE=''), \
+                update.update_lock(self.updater.state_path('mini-mecha')):
+            self.updater.apply(plan)
+        state = json.loads(self.updater.state_path('mini-mecha').read_text())
+        self.assertTrue(state['verified_at'])
+        self.assertEqual(state['checks']['configuration'], 'passed')
+        self.assertEqual(state['checks']['installed_scope'], 'passed')
+        self.assertEqual(state['checks']['quickshell'], 'not-tested')
+        self.assertEqual(state['checks']['hyprland_runtime'], 'not-tested')
+        self.assertEqual(state['checks']['hardware_and_authentication'], 'manual')
 
     def test_first_run_reconciles_only_installed_items_without_bootstraps(self):
         plan = self.plan()

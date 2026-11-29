@@ -2,6 +2,7 @@
 """Plan and apply routine desktop updates without running bootstrap handlers."""
 import argparse
 from contextlib import contextmanager
+from datetime import datetime, timezone
 import fcntl
 import hashlib
 import json
@@ -57,14 +58,15 @@ class Updater:
         self.hostname = socket.gethostname() if hostname is None else hostname
         self.non_interactive = False
 
-    def run(self, argv, *, capture=False, allowed=(0,)):
+    def run(self, argv, *, capture=False, allowed=(0,), timeout=None):
         environment = dict(os.environ, GIT_OPTIONAL_LOCKS='0')
         if self.non_interactive:
             environment['GIT_TERMINAL_PROMPT'] = '0'
             environment['GIT_SSH_COMMAND'] = environment.get('GIT_SSH_COMMAND', shlex.quote(environment.get('GIT_SSH', 'ssh'))) + ' -oBatchMode=yes'
         result = subprocess.run([str(arg) for arg in argv], cwd=self.root, text=True,
                                 capture_output=capture, env=environment,
-                                stdin=subprocess.DEVNULL if self.non_interactive else None)
+                                stdin=subprocess.DEVNULL if self.non_interactive else None,
+                                **({'timeout': timeout} if timeout is not None else {}))
         if result.returncode not in allowed:
             raise UpdateError(f'Command failed ({result.returncode}): {shlex.join(map(str, argv))}'
                               + (f'\n{result.stderr.strip()}' if capture else ''))
@@ -259,6 +261,84 @@ class Updater:
             print('  Manual review (bootstrap/policy not executed): ' + path)
         print('No full system upgrade, package cleanup, Fisher update, authentication activation, logout or reboot.')
 
+    def status(self, requested=None):
+        """Inspect cached metadata; never fetch, deploy, lock or record success."""
+        revision = self.git('rev-parse', 'HEAD')
+        status = dict(version=1, checkout=str(self.root), checkout_revision=revision,
+                      machine=None, last_verified_revision=None, last_verified_checked=False,
+                      remote=dict(cached=True),
+                      incoming_changes=[], local_changes=[], installed_items=[],
+                      refresh=[], manual_steps=[], blockers=[], can_check=False, can_update=False,
+                      missing_dependencies=[], authentication_refresh_required=False,
+                      update_active=False, last_verified_at=None, checks={})
+        try:
+            remote = self.git('rev-parse', 'origin/main')
+            ahead, behind = map(int, self.git('rev-list', '--left-right', '--count', 'HEAD...origin/main').split())
+            status['remote'].update(revision=remote, ahead=ahead, behind=behind)
+            if behind:
+                status['incoming_changes'] = self.git('diff', '--name-only', 'HEAD...origin/main').splitlines()
+            if ahead:
+                status['blockers'].append('Local main is ahead of or diverged from cached origin/main; resolve it manually.')
+        except UpdateError:
+            status['blockers'].append('Cached origin/main is unavailable; no network check was attempted.')
+        try:
+            machine, items, entries = self.preflight(requested)
+            status.update(machine=machine, installed_items=items, can_check=True)
+            plan = self.plan(machine, items, entries)
+            status.update(last_verified_revision=plan['baseline'], last_verified_checked=True, local_changes=plan['changes'],
+                          refresh=plan['selected'], missing_dependencies=plan['missing'],
+                          authentication_refresh_required=bool(plan['access']),
+                          can_update=not status['blockers'])
+            if plan['baseline']:
+                record = json.loads(self.state_path(machine).read_text())
+                status.update(last_verified_at=record.get('verified_at'), checks=record.get('checks', {}))
+            lock_path = self.state_path(machine).with_suffix('.lock')
+            if lock_path.is_file():
+                with lock_path.open('r') as lock:
+                    try:
+                        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    except BlockingIOError:
+                        status.update(update_active=True, can_update=False, can_check=False)
+                        status['blockers'].append('Another desktop updater is running.')
+            if plan['missing']:
+                status['blockers'].append('Missing dependencies: ' + ' '.join(plan['missing']))
+            if plan['access']:
+                status['blockers'].append('Root-owned authentication bundle needs separate interactive approval.')
+        except (UpdateError, OSError, ValueError) as error:
+            status['blockers'].append(str(error))
+        changed = set(status['incoming_changes'] + status['local_changes'])
+        for prefixes, command, reason in (
+            (('atelier-ai/', 'scripts/setup_atelier_ai.py'), './setup.sh ai', 'Review/install changed AI runtime files'),
+            (('thunar/', 'setup-thunar.sh', 'scripts/configure_thunar.py'), './setup.sh thunar', 'Review/apply changed file-manager defaults'),
+        ):
+            paths = sorted(path for path in changed if path.startswith(prefixes))
+            if paths:
+                status['manual_steps'].append(dict(command=command, reason=reason, paths=paths))
+        status['manual_review'] = sorted(path for path in changed if path.startswith(MANUAL) or path.endswith('/fish_plugins'))
+        status['verified_current_checkout'] = bool(status['last_verified_revision'] == revision and not status['blockers'])
+        return status
+
+    @staticmethod
+    def show_status(status):
+        print('READ ONLY: cached origin/main, not a live network check. No files or services changed.')
+        print('Checkout revision: ' + status['checkout_revision'][:12])
+        print('Last verified deployment: ' + (status['last_verified_revision'] or (
+            'none recorded' if status['last_verified_checked'] else 'unknown (inspection blocked)')))
+        print('Linked files can reload before deployment is verified; these revisions are not interchangeable.')
+        remote = status['remote']
+        if 'revision' in remote:
+            print(f"Cached origin/main: {remote['revision'][:12]}, {remote['ahead']} local-only, {remote['behind']} incoming")
+        print('Refresh pending: ' + (' '.join(status['refresh']) or 'none identified'))
+        for path in status['incoming_changes']:
+            print('  Cached incoming change: ' + path)
+        for step in status['manual_steps']:
+            print(f"Manual step after pulling, review first: {step['command']} ({step['reason']})")
+        for path in status['manual_review']:
+            print('  Manual review: ' + path)
+        for reason in status['blockers']:
+            print('Needs attention: ' + reason)
+        print('To fetch and deploy with validation/audit: ./update.sh')
+
     def validate(self):
         self.run([sys.executable, '-B', 'scripts/render_theme.py', '--check'])
         self.run(['Hyprland', '--verify-config', '-c', self.home / '.config/hypr/hyprland.lua'])
@@ -292,6 +372,9 @@ class Updater:
             raise UpdateError('Audit needs attention. No success revision was recorded; rerun after resolving it.')
 
     def apply(self, plan):
+        checks = dict(configuration='not-tested', installed_scope='not-tested',
+                      hyprland_runtime='not-tested', quickshell='not-tested',
+                      hardware_and_authentication='manual')
         if self.non_interactive and (plan['missing'] or plan['access']):
             raise UpdateError('Non-interactive update needs new dependencies or a privileged authentication refresh. '
                               'Run ./update.sh interactively to review/approve it. No success revision recorded.')
@@ -320,21 +403,26 @@ class Updater:
                 raise UpdateError('Authentication refresh deferred. No success revision recorded; rerun when ready.')
             self.run(['sudo', sys.executable, '-B', self.root / 'scripts/install_access.py', '--account', pwd.getpwuid(os.getuid()).pw_name])
         self.validate()
+        checks['configuration'] = 'passed'
         if os.environ.get('HYPRLAND_INSTANCE_SIGNATURE') and any(item in plan['selected'] for item in ('hyprland', 'quickshell')):
             self.run(['hyprctl', 'reload'])
             errors = self.run(['hyprctl', 'configerrors'], capture=True).stdout.strip()
             if errors:
                 raise UpdateError('Hyprland reports configuration errors; no success revision recorded.\n' + errors)
+            checks['hyprland_runtime'] = 'passed'
         if os.environ.get('WAYLAND_DISPLAY'):
             # Health-only IPC: never kill/restart the shell or an authentication process.
             if self.run(['qs', 'ipc', '-c', 'atelier', 'call', 'shell', 'health'], capture=True).stdout.strip() != 'ready':
                 raise UpdateError('Atelier is not ready. Inspect qs log -c atelier; no success revision recorded.')
+            checks['quickshell'] = 'passed'
         self.audit(plan)
+        checks['installed_scope'] = 'passed'
         if self.git('rev-parse', 'HEAD') != plan['revision'] or self.git('status', '--porcelain', '--untracked-files=no'):
             raise UpdateError('Checkout changed during the update; no success revision recorded.')
         path = self.state_path(plan['machine'])
         data = dict(version=1, machine=plan['machine'], checkout=str(self.root),
-                    revision=plan['revision'], items=plan['items'])
+                    revision=plan['revision'], items=plan['items'],
+                    verified_at=datetime.now(timezone.utc).isoformat(), checks=checks)
         descriptor, temporary = tempfile.mkstemp(prefix='.update-', dir=path.parent)
         try:
             with os.fdopen(descriptor, 'w') as output:
@@ -349,6 +437,53 @@ class Updater:
             print('Manually test password/fingerprint unlock, all displays, resume and a fresh login. No session was restarted.')
         for path in plan['manual']:
             print('Manual follow-up: ' + path)
+
+
+class UpdateController:
+    """UI boundary: cached reads, explicit fetch, and a reviewed terminal handoff."""
+    def __init__(self, updater, spawn=subprocess.Popen):
+        self.updater = updater
+        self.updater.non_interactive = True
+        self.spawn = spawn
+        self.terminal = None
+        self.checked_at = None
+
+    def snapshot(self, message=""):
+        active = self.terminal is not None and self.terminal.poll() is None
+        if self.terminal is not None and not active:
+            self.terminal = None
+            message = message or "Update terminal closed. Check the verified deployment below; terminal exit alone does not prove success."
+        return dict(status=self.updater.status(), checked_at=self.checked_at,
+                    terminal_active=active, message=message)
+
+    def handle(self, action):
+        if action == 'status':
+            return self.snapshot()
+        if action == 'check':
+            if self.terminal is not None and self.terminal.poll() is None:
+                raise UpdateError('Finish the open update terminal before checking again.')
+            machine, _, _ = self.updater.preflight()
+            with update_lock(self.updater.state_path(machine)):
+                try:
+                    self.updater.run(['git', 'fetch', 'origin'], capture=True, timeout=45)
+                except (UpdateError, subprocess.TimeoutExpired):
+                    raise UpdateError('Could not fetch origin/main. Check network or Git authentication in a terminal. Nothing was installed or retried.') from None
+            self.checked_at = datetime.now(timezone.utc).isoformat()
+            return self.snapshot("Fetched origin/main. Nothing was installed.")
+        if action == 'update':
+            if self.terminal is not None and self.terminal.poll() is None:
+                raise UpdateError('An update terminal is already open. Complete or close it first.')
+            status = self.updater.status()
+            if not status['can_update']:
+                raise UpdateError(' '.join(status['blockers']) or 'Inspect the desktop update status before deploying.')
+            with update_lock(self.updater.state_path(status['machine'])):
+                self.terminal = self.spawn([
+                    'ghostty', '--gtk-single-instance=false', '-e', sys.executable, '-B',
+                    str(self.updater.root / 'scripts/run_desktop_update.py')
+                ], cwd=self.updater.root, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL, start_new_session=True)
+            return self.snapshot("Update terminal opened. Review its plan and prompts. No unattended approval was given.")
+        raise UpdateError('Choose a supported desktop update action.')
 
 
 def confirm(message):
@@ -371,14 +506,25 @@ def main(argv=None):
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument('--check', action='store_true', help='read-only local validation/audit; no fetch or state writes')
     mode.add_argument('--dry-run', action='store_true', help='read-only plan against the current checkout; no fetch or state writes')
+    mode.add_argument('--status', action='store_true', help='read-only revision, cached incoming changes and manual follow-ups')
+    parser.add_argument('--json', action='store_true', help='machine-readable output for --status')
     parser.add_argument('--non-interactive', action='store_true',
                         help='skip routine confirmations; never prompt; stop if dependencies/authentication need approval')
     parser.add_argument('--machine', choices=MACHINES, default=os.environ.get('HYPR_MACHINE'))
     args = parser.parse_args(argv)
+    if args.json and not args.status:
+        parser.error('--json requires --status')
     if os.geteuid() == 0:
         raise UpdateError('Run as your normal desktop user, not with sudo.')
     updater = Updater()
     updater.non_interactive = args.non_interactive
+    if args.status:
+        status = updater.status(args.machine)
+        if args.json:
+            print(json.dumps(status, indent=2))
+        else:
+            updater.show_status(status)
+        return 0
     machine, items, entries = updater.preflight(args.machine)
     if args.check or args.dry_run:
         print('READ ONLY: current checkout and cached origin/main only; remote changes are not fetched.')

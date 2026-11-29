@@ -33,6 +33,8 @@ outlines; active/inactive window colors are unchanged.
 
 ## Install and start
 
+Regression commands and their limits are documented in [testing.md](testing.md).
+
 Run from this checkout, as your normal user:
 
 ```sh

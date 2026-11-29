@@ -1,0 +1,37 @@
+# Atelier improvement order
+
+Agreed order:
+
+1. Regression coverage (#8): native OpenCode API validation, rendered Quickshell
+   behavior, setup/update safety, repeatable runner and CI.
+2. Safer desktop updates (#7): installed revision, available changes, explicit
+   setup follow-ups and post-update checks.
+3. Laptop controls (#6): battery/charging capabilities, power profiles, docking
+   and displays without replacing machine-specific settings.
+4. AI status and actionable errors (#1).
+5. Ask history management (#2).
+6. Desktop health panel (#3).
+7. Consistent menus, dropdowns, focus and empty states (#4).
+8. Command-center ranking, pinning and typo matching (#5).
+
+Preserve authentication policy, machine-local secrets and hardware settings.
+No automatic destructive actions or automatic resubmission of AI requests.
+Keep hardware checks explicitly untested until verified on the relevant machine.
+
+## Regression coverage
+
+The command and coverage boundaries are documented in [testing.md](testing.md).
+The API suite uses a disposable real server without inference. The UI suite is
+offscreen and does not replace native Wayland or physical laptop validation.
+CI still needs verification on GitHub; mini-mecha needs its own local run.
+
+## Update visibility
+
+`./update.sh --status` and `--status --json` now expose the checkout revision,
+last verified deployment, cached incoming paths, blockers and explicit AI/Thunar
+setup follow-ups. They do not fetch, deploy or write success records.
+The command center now opens a native Desktop updates panel. Cached reads,
+explicit fetches and the reviewed Ghostty deployment flow are separate actions.
+The panel shows the last recorded checks and polls cached status only while an
+update is active and visible. Worker reconnects never replay actions.
+Copied AI runtime/default-file deployment remains an explicit setup follow-up.

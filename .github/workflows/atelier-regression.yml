@@ -1,0 +1,53 @@
+name: Atelier regression
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: atelier-regression-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  regression:
+    runs-on: ubuntu-latest
+    container: archlinux:base
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        opencode: ["2.4.1", "2.4.2"]
+    steps:
+      - name: Install test tools
+        run: |
+          pacman -Syu --noconfirm --needed git python nodejs npm lua stow fish gcc pam quickshell qt6-svg inter-font ttf-cascadia-code-nerd
+      - uses: actions/checkout@v4
+      - name: Install isolated pinned API tools
+        shell: bash
+        env:
+          OPENCODE_TEST_VERSION: ${{ matrix.opencode }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/atelier-ai" "$RUNNER_TEMP/atelier-bin"
+          cp atelier-ai/package.json atelier-ai/package-lock.json atelier-ai/client.mjs "$RUNNER_TEMP/atelier-ai/"
+          npm ci --prefix "$RUNNER_TEMP/atelier-ai" --ignore-scripts --no-audit --no-fund
+          npm install --prefix "$RUNNER_TEMP/atelier-cli" --ignore-scripts --no-audit --no-fund "@opencode/cli-linux-x64@$OPENCODE_TEST_VERSION"
+          ln -s "$RUNNER_TEMP/atelier-cli/node_modules/@opencode/cli-linux-x64/bin/opencode" "$RUNNER_TEMP/atelier-bin/opencode"
+          echo "$RUNNER_TEMP/atelier-bin" >> "$GITHUB_PATH"
+          echo "ATELIER_AI_CLIENT=$RUNNER_TEMP/atelier-ai/client.mjs" >> "$GITHUB_ENV"
+      - name: Run core, API and offscreen UI suites
+        env:
+          QT_QPA_PLATFORM: offscreen
+          QT_QUICK_BACKEND: software
+        run: python -B scripts/test_atelier.py all --report "$RUNNER_TEMP/atelier-results.json"
+      - name: Save coverage report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: atelier-opencode-${{ matrix.opencode }}
+          path: ${{ runner.temp }}/atelier-results.json
+          if-no-files-found: warn

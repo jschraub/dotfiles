@@ -276,7 +276,7 @@ test("interrupting Ask addresses only its own native session and does not resume
 test("pinned native client matches the HTTP contract without live credentials or models", async t => {
     let OpenCode;
     try {
-        const runtime = path.join(process.env.XDG_DATA_HOME || path.join(homedir(), ".local/share"), "atelier/ai-runtime/client.mjs");
+        const runtime = process.env.ATELIER_AI_CLIENT || path.join(process.env.XDG_DATA_HOME || path.join(homedir(), ".local/share"), "atelier/ai-runtime/client.mjs");
         ({ OpenCode } = await import(pathToFileURL(runtime).href));
     } catch (error) {
         if (error.code === "ERR_MODULE_NOT_FOUND" && error.url?.endsWith("/ai-runtime/client.mjs")) {
@@ -293,7 +293,7 @@ test("pinned native client matches the HTTP contract without live credentials or
         if (req.url === "/api/info") res.end(JSON.stringify({ version: "2.4.1", pid: 1, urls: [], paths: { tmp: "/tmp" } }));
         else if (req.url === "/api/session" && req.method === "POST")
             res.end(JSON.stringify({ data: { id: "sesNative", location: { directory: "/fixture" } } }));
-        else if (req.url === "/api/session/sesNative/prompt") res.end(JSON.stringify({ data: { id: "msgFixture" } }));
+        else if (req.url === "/api/session/sesNative/prompt") res.end(JSON.stringify({ data: { id: "msg_fixture" } }));
         else if ((req.url === "/api/session/sesNative" && req.method === "PATCH")
                 || req.url === "/api/session/sesNative/agent") { res.statusCode = 204; res.end(); }
         else if (req.url.startsWith("/api/session/sesNative/interrupt")) res.end(JSON.stringify({ interrupted: true }));
@@ -307,14 +307,14 @@ test("pinned native client matches the HTTP contract without live credentials or
         headers: { authorization: "Bearer FIXTURE_ONLY" } });
     assert.equal((await client.server.info()).version, "2.4.1");
     assert.equal((await client.session.create({ location: { directory: "/fixture" }, model })).id, "sesNative");
-    await client.session.prompt({ sessionID: "sesNative", text: "Fixture work", id: "msgFixture", delivery: "steer" });
+    await client.session.prompt({ sessionID: "sesNative", text: "Fixture work", id: "msg_fixture", delivery: "steer" });
     await client.session.update({ sessionID: "sesNative", permissions: ASK_PERMISSIONS, metadata: { "atelier-kind": "ask" } });
     await client.session.switchAgent({ sessionID: "sesNative", agent: "atelier-ask" });
     await client.experimental.session.wait({ sessionID: "sesNative" });
     assert.deepEqual((await client.message.list({ sessionID: "sesNative", order: "desc", limit: 100 })).data, []);
     assert.equal((await client.session.interrupt({ sessionID: "sesNative", resume: false })).interrupted, true);
     assert.ok(seen.every(r => r.auth === "Bearer FIXTURE_ONLY"));
-    assert.deepEqual(seen.find(r => r.url === "/api/session/sesNative/prompt").body, { text: "Fixture work", id: "msgFixture", delivery: "steer" });
+    assert.deepEqual(seen.find(r => r.url === "/api/session/sesNative/prompt").body, { text: "Fixture work", id: "msg_fixture", delivery: "steer" });
     assert.deepEqual(seen.find(r => r.url === "/api/session/sesNative" && r.method === "PATCH").body,
         { permissions: ASK_PERMISSIONS, metadata: { "atelier-kind": "ask" } });
 });

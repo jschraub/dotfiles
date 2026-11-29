@@ -15,6 +15,68 @@ QS = os.environ.get('ATELIER_QS_BINARY', shutil.which('qs') or 'qs')
 
 @unittest.skipUnless(os.environ.get('ATELIER_GUI_TESTS') == '1', 'opt-in: temporary AI panel')
 class AIGuiTest(unittest.TestCase):
+    def test_rejected_submission_is_visible_preserves_draft_and_is_not_replayed(self):
+        self.check_failure('reject', 'InvalidRequestError', 1)
+
+    def test_bridge_exit_is_visible_preserves_draft_and_is_not_replayed(self):
+        self.check_failure('disconnect', 'AI bridge stopped', 1)
+
+    def test_unavailable_service_does_not_submit_a_question(self):
+        self.check_failure('offline', 'OpenCode unavailable', 0)
+
+    def check_failure(self, mode, expected_message, expected_submissions):
+        with tempfile.TemporaryDirectory() as directory, tempfile.TemporaryFile(mode='w+') as log:
+            target = Path(directory) / 'atelier'
+            shutil.copytree(CONFIG, target)
+            shutil.copyfile(ROOT / 'tests/atelier-ai-service.qml', target / 'test.qml')
+            shutil.copyfile(ROOT / 'tests/ai-fake-bridge.mjs', target / 'ai_bridge.mjs')
+            record = Path(directory) / 'requests.jsonl'
+            process = subprocess.Popen(
+                [QS, '-p', str(target / 'test.qml'), '--no-color'], stdout=log,
+                stderr=subprocess.STDOUT, env=dict(os.environ,
+                    ATELIER_FAKE_AI_MODE=mode, ATELIER_FAKE_AI_RECORD=str(record)))
+            try:
+                def ipc(*args):
+                    reply = subprocess.run(
+                        [QS, 'ipc', '--pid', str(process.pid), 'call', 'test', *args],
+                        capture_output=True, text=True, timeout=3)
+                    self.assertEqual(reply.returncode, 0, reply.stderr)
+                    return reply.stdout
+
+                deadline = time.monotonic() + 8
+                while time.monotonic() < deadline:
+                    ready = subprocess.run(
+                        [QS, 'ipc', '--pid', str(process.pid), 'call', 'test', 'status'],
+                        capture_output=True, text=True, timeout=3)
+                    if ready.returncode == 0 or process.poll() is not None:
+                        break
+                    time.sleep(.05)
+                self.assertIsNone(process.poll())
+                ipc('prepare', 'Keep this rejected question', 'true')
+                state = {}
+                deadline = time.monotonic() + 5
+                while time.monotonic() < deadline:
+                    state = json.loads(ipc('status'))
+                    if not state['busy'] and expected_message in state['message']:
+                        break
+                    time.sleep(.02)
+                self.assertIn(expected_message, state['message'])
+                self.assertIn(state['message'], state['visibleText'])
+                self.assertEqual(state['draft'], 'Keep this rejected question')
+                self.assertFalse(state['busy'])
+                ipc('refresh')
+                ipc('close')
+                time.sleep(.25)
+                requests = [json.loads(line) for line in record.read_text().splitlines()]
+                self.assertEqual(len([r for r in requests if r['action'] == 'ask']), expected_submissions)
+            finally:
+                process.terminate()
+                process.wait(timeout=5)
+                log.seek(0)
+                output = log.read()
+                for error in ('ERROR', 'ReferenceError', 'TypeError', 'Unable to assign', 'Binding loop'):
+                    self.assertNotIn(error, output, output)
+
     @unittest.skipUnless(shutil.which('node'), 'Node required for optional AI bridge')
     def test_real_qml_service_defers_an_explicit_question_until_initialization_once(self):
         with tempfile.TemporaryDirectory() as directory, tempfile.TemporaryFile(mode='w+') as log:
@@ -65,7 +127,7 @@ class AIGuiTest(unittest.TestCase):
                     self.assertNotIn(error, output, output)
 
     def test_ask_work_selection_explicit_send_busy_and_keyboard_navigation(self):
-        for scale in ('1', '2'):
+        for scale in ('1', '1.5', '2'):
             with self.subTest(scale=scale), tempfile.TemporaryDirectory() as directory, \
                     tempfile.TemporaryFile(mode='w+') as log:
                 target = Path(directory) / 'atelier'
