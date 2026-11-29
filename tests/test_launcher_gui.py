@@ -40,6 +40,18 @@ class LauncherGuiTest(unittest.TestCase):
                         time.sleep(.05)
                     self.assertIsNone(process.poll())
                     state = lambda: json.loads(ipc('status'))
+                    ipc('rankingDevice', 'true')
+                    for query, identifier in (('Code', 'code.desktop'), ('ghossty', 'ghostty.desktop'),
+                                              ('thnuar', 'thunar.desktop'), ('vsc', 'vscode.desktop')):
+                        ipc('query', query)
+                        self.assertEqual(state()['rows'][0]['id'], identifier)
+                        ipc('key', 'Down')
+                        ipc('key', 'Up')
+                        self.assertEqual(state()['requests'], [], 'Ranking and selection must never execute')
+                    for query in ('rebot', 'shutdwon'):
+                        ipc('query', query)
+                        self.assertFalse(any(row['id'] in ('shutdown', 'reboot') for row in state()['rows']))
+                    ipc('rankingDevice', 'false')
                     ipc('query', 'wifi')
                     self.assertEqual(state()['rows'][0]['id'], 'wifi-off')
                     self.assertEqual(state()['requests'], [])

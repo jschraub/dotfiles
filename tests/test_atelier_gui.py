@@ -169,8 +169,8 @@ class AtelierGuiTest(unittest.TestCase):
                     self.assertEqual(state["order"], ["media-control", "tray-control", "keep-awake-control", "battery-status",
                                                        "network-control", "volume-control", "clock-control", "notifications-control", "power-control"])
                     self.assertTrue(battery["visible"])
-                    left_gap = battery["x"] - awake["x"] - awake["width"]
-                    right_gap = network["x"] - battery["x"] - battery["width"]
+                    left_gap = battery["x"] + battery["leftPadding"] - awake["x"] - awake["width"]
+                    right_gap = network["x"] - battery["x"] - battery["width"] + battery["rightPadding"]
                     self.assertAlmostEqual(left_gap, 14, delta=1)
                     self.assertAlmostEqual(right_gap, 14, delta=1)
                 self.assertEqual(ipc("battery", "-1").returncode, 0)
@@ -265,7 +265,7 @@ class AtelierGuiTest(unittest.TestCase):
                     time.sleep(0.1)
                 self.assertIsNone(process.poll(), "QML did not load")
                 self.assertEqual(ipc("health").stdout.strip(), "ready")
-                for name in ["launcher", "updates", "bindings", "audio", "audioDevices", "bluetooth", "media", "tray", "calendar", "network", "notifications", "power", "clipboard", "sharing"]:
+                for name in ["launcher", "updates", "battery", "bindings", "audio", "audioDevices", "bluetooth", "media", "tray", "calendar", "network", "notifications", "power", "clipboard", "sharing"]:
                     with self.subTest(panel=name):
                         self.assertEqual(ipc("toggle", name).returncode, 0)
                         time.sleep(0.4)

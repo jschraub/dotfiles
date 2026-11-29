@@ -52,6 +52,10 @@ of changing audio, Bluetooth, power or sessions.
 Coverage includes:
 
 - AI and launcher keyboard workflows at 1×, 1.5× and 2×.
+- Launcher relevance: exact app names beat incidental control matches, typo and
+  acronym matches stay local, power actions receive no typo correction, and
+  typing/highlighting never executes anything. JavaScript ranking tests also
+  verify stable ties, multiword matching, normalization and oversized queries.
 - Built-in and missing native icons without a desktop icon theme.
 - Rejected Ask submissions: visible error, restored draft, cleared busy state,
   no replay on refresh/close.
@@ -70,6 +74,9 @@ Coverage includes:
   failed checks. An isolated generated GPG key verifies a real fixture signature
   and rejects tampering. No package installation or host keyring changes occur.
 - Workspace shortcut tabs and text contrast.
+- Battery/charging panel at 1×, 1.5× and 2×: reported capabilities, no changes on
+  open/focus, explicit profile selection, reviewed charge-limit handoff,
+  unavailable desktop batteries, duplicate guards and disconnects without replay.
 
 Native PanelWindow tests need a Wayland compositor. They are not silently
 substituted with an offscreen window. Run existing opt-in checks locally:

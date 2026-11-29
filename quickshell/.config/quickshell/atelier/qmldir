@@ -14,6 +14,8 @@ AIService 1.0 AIService.qml
 AIPanel 1.0 AIPanel.qml
 UpdateService 1.0 UpdateService.qml
 UpdatePanel 1.0 UpdatePanel.qml
+BatteryService 1.0 BatteryService.qml
+BatteryPanel 1.0 BatteryPanel.qml
 Bindings 1.0 Bindings.qml
 AudioPanel 1.0 AudioPanel.qml
 VolumeWheel 1.0 VolumeWheel.qml

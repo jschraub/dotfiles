@@ -20,6 +20,7 @@ Item {
     readonly property var paths: ({
         "applications-science": "M12 3v3 M9 3h6 M6 6h12v13H6Z M3 10h3 M18 10h3 M3 15h3 M18 15h3 M9 10v2 M15 10v2 M9 16h6",
         "software-update-available": "M20 8a8 8 0 0 0-14-3L3 8 M3 3v5h5 M4 16a8 8 0 0 0 14 3l3-3 M16 16h5v5",
+        "battery": "M3 6h16v12H3Z M21 10v4 M7 9v6 M11 9v6 M15 9v6",
         "network-wireless": "M3 8Q12 1 21 8 M6 12q6-5 12 0 M9 16q3-3 6 0 M12 20h.01",
         "bluetooth": "M12 2l6 5-12 10 M12 22l6-5L6 7 M12 2v20",
         "audio-volume-high": "M4 9h4l5-5v16l-5-5H4Z M16 8q4 4 0 8 M19 5q7 7 0 14",

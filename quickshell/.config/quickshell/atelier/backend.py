@@ -125,11 +125,17 @@ def networks():
 
 def batteries(root=Path("/sys/class/power_supply")):
     result = []
-    for device in root.glob("*"):
+    for device in sorted(root.glob("*")):
         try:
             if (device / "type").read_text().strip() == "Battery":
+                if ((device / "scope").exists() and (device / "scope").read_text().strip() == "Device"
+                        or (device / "present").exists() and (device / "present").read_text().strip() == "0"):
+                    continue
+                percent = int((device / "capacity").read_text())
+                if not 0 <= percent <= 100:
+                    continue
                 result.append({"name": device.name,
-                               "percent": int((device / "capacity").read_text()),
+                               "percent": percent,
                                "status": (device / "status").read_text().strip()})
         except (OSError, ValueError):
             continue

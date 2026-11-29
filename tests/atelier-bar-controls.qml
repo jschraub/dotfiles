@@ -100,7 +100,8 @@ ShellRoot {
                 bluetoothOnBar: !!find(controls, "bluetooth-control"),
                 bluetoothInMenu: !!find(connectivity, "bluetooth-action"), castInMenu: !!find(connectivity, "cast-action"),
                 lastAction: fakeShell.lastAction, lastTarget: fakeShell.lastTarget, panel: fakeShell.panel,
-                battery: { visible: battery.visible, x: batteryPoint.x, width: battery.width },
+                battery: { visible: battery.visible, x: batteryPoint.x, width: battery.width,
+                    leftPadding: battery.leftPadding, rightPadding: battery.rightPadding },
                 castOnBar: !!find(controls, "cast-action") });
         }
         function battery(percent: int): void {

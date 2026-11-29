@@ -3,6 +3,7 @@
 const panels = [
     { id: "ai", name: "AI Ask and Work", description: "Quick questions and OpenCode work sessions", keywords: "agents models providers chatgpt claude local opencode", icon: "applications-science" },
     { id: "updates", name: "Desktop updates", description: "Cached status, explicit checks and reviewed updates", keywords: "update upgrade deployment revision version packages", icon: "software-update-available" },
+    { id: "battery", name: "Battery and charging", description: "Battery health, charge limits and power profiles", keywords: "laptop battery charging charge limit power saver balanced performance energy", icon: "battery" },
     { id: "network", name: "Wi-Fi and network", description: "Connections, Wi-Fi, VPN and connectivity", keywords: "wifi wireless internet vpn", icon: "network-wireless" },
     { id: "bluetooth", name: "Bluetooth", description: "Devices, pairing and Bluetooth power", keywords: "headphones mouse keyboard pair", icon: "bluetooth" },
     { id: "audio", name: "Sound", description: "Volume, microphone and audio controls", keywords: "audio speaker mute microphone", icon: "audio-volume-high" },
@@ -17,16 +18,112 @@ const panels = [
     { id: "tray", name: "System tray", description: "Background application controls", keywords: "status icons", icon: "preferences-system" }
 ];
 
-function rank(row, query) {
-    const name = row.name.toLowerCase();
-    const normalize = s => s.toLowerCase().replace(/\bwi[- ]?fi\b/g, "wifi").trim();
-    const aliases = (row.aliases || []).map(normalize);
+function normalize(value) {
+    return String(value || "").normalize("NFKD").toLowerCase()
+        .replace(/[\u0300-\u036f]/g, "").replace(/\bwi[- ]?fi\b/g, "wifi")
+        .replace(/[^a-z0-9\u0080-\uffff]+/g, " ").trim().replace(/\s+/g, " ");
+}
+
+function queryTerms(query) {
     const term = normalize(query);
-    const haystack = normalize(row.name + " " + row.description + " " + (row.keywords || "") + " " + aliases.join(" "));
-    const words = term.split(/\s+/).filter(w => w.length);
-    if (!words.every(w => haystack.includes(w))) return -1;
-    return !words.length ? 0 : normalize(name) === term || aliases.includes(term) ? 3
-         : normalize(name).startsWith(term) || aliases.some(a => a.startsWith(term)) ? 2 : 1;
+    const words = term ? term.split(" ") : [];
+    // Reject, rather than truncate, an oversized query into a different command.
+    return { term: term, words: words, valid: query.length <= 256 && words.length <= 16
+        && (!query.trim() || !!term) };
+}
+
+function editDistance(left, right, limit) {
+    if (Math.abs(left.length - right.length) > limit) return limit + 1;
+    let previous = Array.from({ length: right.length + 1 }, (_, i) => i), before = null;
+    for (let i = 1; i <= left.length; i++) {
+        const current = [i];
+        let minimum = i;
+        for (let j = 1; j <= right.length; j++) {
+            let cost = Math.min(current[j - 1] + 1, previous[j] + 1,
+                                previous[j - 1] + (left[i - 1] === right[j - 1] ? 0 : 1));
+            if (before && j > 1 && left[i - 1] === right[j - 2] && left[i - 2] === right[j - 1])
+                cost = Math.min(cost, before[j - 2] + 1);
+            current[j] = cost;
+            minimum = Math.min(minimum, cost);
+        }
+        if (minimum > limit) return limit + 1;
+        before = previous; previous = current;
+    }
+    return previous[right.length];
+}
+
+function abbreviation(term, word) {
+    if (term.length < 4 || term.length > 32 || word.length > 64 || word[0] !== term[0]) return false;
+    let offset = 0;
+    for (const char of term) {
+        const index = word.indexOf(char, offset);
+        if (index < 0) return false;
+        offset = index + 1;
+    }
+    return offset <= term.length * 2 && term.length >= word.length * 0.5;
+}
+
+function tokenScore(term, titles, keywords, description, weak) {
+    let best = -1;
+    for (const word of titles) {
+        if (word === term) best = Math.max(best, 800);
+        else if (word.startsWith(term)) best = Math.max(best, 750);
+        else if (word.includes(term)) best = Math.max(best, 650);
+    }
+    for (const word of keywords) {
+        if (word === term) best = Math.max(best, 600);
+        else if (word.startsWith(term)) best = Math.max(best, 570);
+        else if (word.includes(term)) best = Math.max(best, 530);
+    }
+    for (const word of description) {
+        if (word === term) best = Math.max(best, 300);
+        else if (word.startsWith(term)) best = Math.max(best, 270);
+        else if (word.includes(term)) best = Math.max(best, 230);
+    }
+    if (weak && best < 420 && term.length >= 4 && term.length <= 32) {
+        const limit = term.length >= 8 ? 2 : 1;
+        for (const word of titles) {
+            if (word.length <= 32 && editDistance(term, word, limit) <= limit)
+                best = Math.max(best, 420);
+            else if (abbreviation(term, word)) best = Math.max(best, 380);
+        }
+    }
+    return best;
+}
+
+function matchScore(row, query) {
+    if (!query.valid) return -1;
+    if (!query.term) return 0;
+    const names = [normalize(row.name)].concat((row.aliases || []).map(normalize)).filter(n => n);
+    if (names.includes(query.term)) return 1000 * 1000;
+    if (names.some(name => name.startsWith(query.term))) return 900 * 1000;
+    // Acronyms/typos never promote immediate power actions. Literal aliases still work.
+    const weak = !row.immediate;
+    if (weak && query.words.length === 1 && query.term.length >= 2
+            && names.some(name => name.split(" ").length > 1
+                && name.split(" ").map(word => word[0]).join("") === query.term))
+        return 720 * 1000;
+    const titles = names.join(" ").split(" ");
+    const keywords = normalize(row.keywords).split(" ");
+    const description = normalize(row.description).split(" ");
+    const scores = query.words.map(term => tokenScore(term, titles, keywords, description, weak));
+    if (scores.some(score => score < 0)) return -1;
+    // The weakest word defines the match tier. Other matches only break ties
+    // within that tier, never let a description hit jump above a name match.
+    return Math.min(...scores) * 1000 + Math.round(scores.reduce((a, b) => a + b, 0) / scores.length);
+}
+
+function rank(row, query) {
+    return matchScore(row, queryTerms(query));
+}
+
+function compareText(left, right) {
+    return left < right ? -1 : left > right ? 1 : 0;
+}
+
+function identity(row) {
+    return [row.kind || "", row.id || "", row.action || "", row.uuid || "",
+            row.target ? row.target.address || row.target.name || "" : ""].join("\u0000");
 }
 
 function control(id, name, aliases, panel, description, extra) {
@@ -176,12 +273,16 @@ function results(apps, query, parent, controlRows, shell) {
         const volume = shell ? volumeCommand(query, shell) : null;
         if (volume) rows.unshift(volume);
     }
-    return rows.map((r, i) => ({ row: r, rank: r.exact ? 4 : rank(r, query), index: i }))
+    const prepared = queryTerms(query);
+    return rows.map((r, i) => ({ row: r, rank: r.exact && prepared.valid ? 1100 * 1000 : matchScore(r, prepared), index: i }))
         .filter(r => r.rank >= 0)
         .sort((a, b) => {
-            // A typed setting/action beats its panel, including exact panel names.
+            // Relevance comes first. Controls win only equally strong matches,
+            // not because an unrelated description happened to contain a word.
             const category = r => r.row.kind === "control" ? 0 : r.row.kind === "panel" ? 2 : 1;
-            return query.trim() ? category(a) - category(b) || b.rank - a.rank || a.index - b.index
-                                : a.index - b.index;
+            return prepared.term ? b.rank - a.rank || category(a) - category(b)
+                || compareText(normalize(a.row.name), normalize(b.row.name))
+                || compareText(identity(a.row), identity(b.row)) || a.index - b.index
+                                 : a.index - b.index;
         }).map(r => r.row);
 }

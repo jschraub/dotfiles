@@ -24,7 +24,10 @@ ShellRoot {
                 { id: "new-private-window", name: "New Private Window" }
               ] },
             { id: "thunar.desktop", name: "Thunar", description: "File manager", keywords: "files",
-              icon: "system-file-manager", actions: [] }
+              icon: "system-file-manager", actions: [] },
+            { id: "ghostty.desktop", name: "Ghostty", description: "Terminal", actions: [] },
+            { id: "code.desktop", name: "Code", description: "Editor", actions: [] },
+            { id: "vscode.desktop", name: "Visual Studio Code", description: "Editor", actions: [] }
         ]
         property var searchProvider: ({ available: true, name: "Zen Browser", reason: "" })
         property var calculation: ({ value: "", error: "" })
@@ -78,6 +81,7 @@ ShellRoot {
         property var devices: ({ values: [] })
     }
     QtObject { id: output; property string name: "Speakers"; property string description: "Desk speakers" }
+    QtObject { id: codeOutput; property string name: "Code speakers"; property string description: "Code speakers" }
     QtObject {
         id: player
         property string identity: "Test player"
@@ -134,6 +138,7 @@ ShellRoot {
         }
         function unavailable(): void { fake.state = {}; services.adapters = []; }
         function offline(): void { fake.ready = false; }
+        function rankingDevice(visible: bool): void { services.outputs = visible ? [codeOutput] : []; }
         function sources(): void {
             services.outputs = [output]; services.players = [player];
             fake.controlContext = { connections: [{ name: "Office", uuid: "office-uuid", type: "wifi", active: false }], proton: false };

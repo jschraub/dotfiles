@@ -69,15 +69,18 @@ RowLayout {
             enabled: !!shell.state.awake && shell.state.awake.class !== "error"
             onClicked: shell.send("awake")
         }
-        Label {
+        ActionButton {
             objectName: "battery-status"
             visible: !!root.battery
             text: root.battery ? (root.battery.status === "Charging" ? "󰂄 " : "󰁹 ") + root.battery.percent + "%" : ""
             font.features: ({ "tnum": 1 })
-            color: !root.battery ? Theme.muted : root.battery.percent <= 15 ? Theme.danger
+            textColor: !root.battery ? Theme.muted : root.battery.percent <= 15 ? Theme.danger
                 : root.battery.percent <= 30 ? Theme.accent : root.battery.status === "Charging" ? Theme.good : Theme.muted
-            Layout.leftMargin: Theme.barButtonPadding
-            Layout.rightMargin: Theme.barButtonPadding
+            horizontalPadding: Theme.barButtonPadding
+            selected: shell.panel === "battery"
+            Accessible.name: "Battery and charging"
+            hint: root.battery ? root.battery.name + " · " + root.battery.status + "\nOpen battery and charging controls" : ""
+            onClicked: shell.open("battery", root.output)
         }
     }
 

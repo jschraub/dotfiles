@@ -98,6 +98,14 @@ class AdapterTest(unittest.TestCase):
             for name, value in [("type", "Battery"), ("capacity", "27"), ("status", "Charging")]:
                 (battery / name).write_text(value)
             self.assertEqual(backend.batteries(root), [dict(name="BAT0", percent=27, status="Charging")])
+            (battery / "scope").write_text("Device")
+            self.assertEqual(backend.batteries(root), [])
+            (battery / "scope").write_text("System")
+            (battery / "present").write_text("0")
+            self.assertEqual(backend.batteries(root), [])
+            (battery / "present").write_text("1")
+            (battery / "capacity").write_text("150")
+            self.assertEqual(backend.batteries(root), [])
 
     @patch.object(backend, "command")
     def test_workspace_uses_lua_and_validates_input(self, command):

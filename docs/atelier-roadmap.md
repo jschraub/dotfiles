@@ -35,3 +35,19 @@ explicit fetches and the reviewed Ghostty deployment flow are separate actions.
 The panel shows the last recorded checks and polls cached status only while an
 update is active and visible. Worker reconnects never replay actions.
 Copied AI runtime/default-file deployment remains an explicit setup follow-up.
+
+## Battery controls
+
+The bar battery opens a capability-driven panel for health, estimates, power
+profiles and reviewed kernel charge-limit presets. See [battery.md](battery.md).
+Unsupported hardware stays read-only. No charge policy or power-management
+service is replaced. Fixture and rendered-UI coverage does not qualify physical
+charging, reboot persistence, docking or display hotplug.
+
+## Command-center relevance
+
+Search now scores names, aliases, keywords and descriptions separately instead
+of putting every control ahead of apps. It supports conservative typo/acronym
+matching and stable ties without storing query or launch history. Immediate
+power actions retain literal matching only. See [command-ranking.md](command-ranking.md).
+Pinning remains separate work.
