@@ -5,7 +5,19 @@
 -- this and colors.lua resolve regardless of which stow package provides them.
 
 local colors = require("colors")
-local displays = require("display_controls")
+local loaded, displays = pcall(require, "display_controls")
+if not loaded then
+    -- A git pull updates already-linked files before stow links newly added
+    -- modules. Keep the session's normal rules usable during that gap.
+    -- Only a missing adapter is optional; syntax/runtime errors must stay visible.
+    if not tostring(displays):match("^module 'display_controls' not found:") then
+        error(displays, 0)
+    end
+    displays = { configure = function(rule) hl.monitor(rule) end }
+end
+-- The fallback deliberately has no version/apply capability. The display panel
+-- stays read-only until hyprland-common is restowed and this config is reloaded.
+atelier_display_controls = displays
 
 
 ------------------

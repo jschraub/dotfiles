@@ -53,6 +53,29 @@ opening the panel. Without the adapter the panel stays read-only and explains
 the missing capability. The ten-second guard avoids modesets during compositor
 startup, matching the existing lid helper's startup safeguard.
 
+### Missing `display_controls` after pulling
+
+Existing stow symlinks follow checkout changes immediately. A newly added file
+does not get its own link until the package is restowed. Pulling the new
+`common.lua` before that step caused `module 'display_controls' not found`.
+
+The shared config now tolerates a missing adapter and loads the normal machine
+monitor rules directly. Runtime display controls stay read-only. Actual errors
+inside an installed adapter are still reported, not hidden.
+
+On the affected machine, run from your checkout when not presenting:
+
+```sh
+stow --target="$HOME" --restow hyprland-common
+hyprctl reload
+hyprctl configerrors
+```
+
+This links the shared package and explicitly reloads Hyprland. It does not
+install packages or switch machine profiles. Do not use `stow --adopt` or
+overwrite conflicts. If stow reports a conflict, stop and review the affected
+path. Wait ten seconds after reload before applying display changes.
+
 Upstream contract: Hyprland
 [`hl.monitor` and exact-rule inheritance, v0.57.2](https://github.com/hyprwm/Hyprland/blob/v0.57.2/src/config/lua/bindings/LuaBindingsConfigRules.cpp),
 [`HL.Monitor` properties](https://github.com/hyprwm/Hyprland/blob/v0.57.2/src/config/lua/objects/LuaMonitor.cpp).

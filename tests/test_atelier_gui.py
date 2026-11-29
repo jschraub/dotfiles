@@ -42,6 +42,12 @@ class AtelierGuiTest(unittest.TestCase):
                 sample = json.loads(response.stdout)
                 ai = sample['ai']
                 self.assertEqual(ai['text'], 'AI')
+                self.assertEqual(ai['caption'], 'AI')
+                self.assertEqual(ai['icon'], 'applications-science')
+                self.assertTrue(ai['iconReady'])
+                self.assertTrue(ai['iconVisible'])
+                self.assertAlmostEqual(ai['iconCenter'], ai['height'] / 2, delta=1)
+                self.assertAlmostEqual(ai['captionCenter'], ai['height'] / 2, delta=1)
                 self.assertEqual(ai['name'], 'AI Ask and Work')
                 self.assertGreater(ai['x'], ai['applicationsRight'])
                 self.assertLess(ai['x'] + ai['width'], ai['workspaceLeft'])

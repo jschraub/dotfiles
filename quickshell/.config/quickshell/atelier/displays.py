@@ -12,7 +12,7 @@ import uuid
 
 MODE = re.compile(r'([1-9]\d{1,4})x([1-9]\d{1,4})@(\d{1,3}(?:\.\d{1,5})?)(?:Hz)?')
 SCALES = (1, 1.25, 1.5, 1.75, 2, 2.5, 3)
-CAPABILITY = 'assert(type(atelier_display_controls) == "table" and atelier_display_controls.version == 1, "Reload the managed Hyprland config to enable display controls.")'
+CAPABILITY = 'assert(type(atelier_display_controls) == "table" and atelier_display_controls.version == 1, "Restow hyprland-common, then reload the managed Hyprland config to enable display controls.")'
 
 
 class DisplayError(ValueError):
@@ -119,7 +119,7 @@ class DisplayController:
             self.review = None
             message = 'Displays or lid state changed. The review was cancelled; review again.'
         return dict(**state, supported=supported, review=self.public_review(), message=message,
-                    reason='' if supported else 'Read-only: reload the managed Hyprland config to enable reviewed controls.')
+                    reason='' if supported else 'Read-only: restow hyprland-common from the checkout, then reload the managed Hyprland config to enable reviewed controls.')
 
     def public_review(self):
         return {key: self.review[key] for key in ('id', 'summary')} if self.review else None
