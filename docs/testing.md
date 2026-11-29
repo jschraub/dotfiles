@@ -93,6 +93,12 @@ Coverage includes:
 - Core AirPlay protocol fixtures cover stable Doubletake upgrades, required CLI
   flags, socket ownership, startup response validation, PIN/password transport
   and audio-only receiver filtering. Real AirPlay capture is not run.
+- Command pins use isolated account-local persistence. Rendered keyboard tests
+  cover pin/unpin, ordering and reconnect without replay at 1×, 1.5× and 2×.
+- Display controls use fake compositor responses, the actual Lua rule adapter
+  with a fake `hl` API, and a recording rendered helper. Review/cancel/apply,
+  last-display protection, hotplug and disconnect safety are covered. No real
+  modeset, docking or lid/power-policy change is run.
 
 Native PanelWindow tests need a Wayland compositor. They are not silently
 substituted with an offscreen window. Run existing opt-in checks locally:

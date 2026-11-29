@@ -50,7 +50,20 @@ Search now scores names, aliases, keywords and descriptions separately instead
 of putting every control ahead of apps. It supports conservative typo/acronym
 matching and stable ties without storing query or launch history. Immediate
 power actions retain literal matching only. See [command-ranking.md](command-ranking.md).
-Pinning remains separate work.
+Explicit account-local pins now cover apps, desktop actions, panels and mode
+shortcuts. Pin order leads empty results and breaks equal-relevance ties without
+overriding search relevance. Dynamic controls and user queries stay unpinnable.
+Removed entries remain disabled and removable. See [command-ranking.md](command-ranking.md).
+
+## Docking and displays
+
+The command center now opens a capability-aware display panel with current
+outputs, modes, scale, positioning, lid and external-power state. Enable/disable,
+mode, scale and relative placement changes require Review then Apply and verified
+readback. Changes are session-only. The narrow Lua adapter preserves registered
+HDR/ICC/monitor defaults and existing lid/hotplug policy. Mirrored layouts are
+read-only. See [displays.md](displays.md). Physical docking, lid/suspend behavior
+and real modesets remain machine-local checks.
 
 ## AI status and recovery
 

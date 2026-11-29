@@ -113,6 +113,10 @@ ColumnLayout {
     function openPanel() {
         secondary(selected);
     }
+    function togglePin(row) {
+        const pin = Commands.pinDescriptor(row);
+        if (pin && shell.pinService) shell.pinService.toggle(pin);
+    }
     function secondary(row) {
         if (row && row.kind === "file") shell.fileService.select(row, "reveal");
         else if (row && row.kind === "file-action") shell.fileService.select(parentFile, "reveal");
@@ -157,6 +161,7 @@ ColumnLayout {
     }
     Shortcut { sequence: "Alt+Right"; onActivated: root.actions(root.selected); autoRepeat: false }
     Shortcut { sequence: "Alt+P"; onActivated: root.openPanel(); autoRepeat: false }
+    Shortcut { sequence: "Alt+S"; enabled: root.mode === "local"; onActivated: root.togglePin(root.selected); autoRepeat: false }
     Shortcut { sequence: "Alt+Left"; onActivated: root.dismiss(); autoRepeat: false }
     Shortcut { sequence: "Ctrl+L"; onActivated: { root.focusInitial(); search.selectAll(); } }
     Shortcut { sequence: "Alt+W"; onActivated: root.enterMode("?"); autoRepeat: false }
@@ -264,6 +269,15 @@ ColumnLayout {
                     Label { text: row.modelData.description; color: Theme.muted; font.pixelSize: 12; Layout.fillWidth: true }
                 }
                 ActionButton {
+                    objectName: "command-pin-" + row.index
+                    visible: !!Commands.pinDescriptor(row.modelData)
+                    text: row.modelData.pinned ? "Unpin" : "Pin"
+                    selected: !!row.modelData.pinned
+                    enabled: !!shell.pinService && shell.pinService.available && !shell.pinService.busy
+                    Accessible.name: (row.modelData.pinned ? "Unpin " : "Pin ") + row.modelData.name
+                    onClicked: root.togglePin(row.modelData)
+                }
+                ActionButton {
                     visible: !!row.modelData.panel || row.modelData.kind === "file"
                     text: row.modelData.kind === "file" ? "Reveal" : "Panel"
                     Accessible.name: row.modelData.kind === "file" ? "Reveal in Thunar" : "Open " + row.modelData.panel + " panel without running this action"
@@ -299,6 +313,16 @@ ColumnLayout {
         }
     }
     Label {
+        visible: !!shell.pinService && !!shell.pinService.message
+        text: shell.pinService ? shell.pinService.message : ""
+        color: Theme.dangerText; Layout.fillWidth: true; wrapMode: Text.WordWrap; elide: Text.ElideNone
+    }
+    ActionButton {
+        visible: !!shell.pinService && !shell.pinService.available
+        text: "Refresh pins"; enabled: !!shell.pinService && !shell.pinService.busy
+        onClicked: shell.pinService.prepare()
+    }
+    Label {
         visible: root.mode === "files" || root.parentFile !== null
         Layout.fillWidth: true; color: shell.fileService.message ? Theme.dangerText : Theme.muted
         text: shell.fileService.message || (shell.fileService.busy ? "Opening selected file…  " : "")
@@ -326,6 +350,7 @@ ColumnLayout {
             + "'>Enter</font> " + (root.mode === "calc" ? "Copy" : root.mode === "web" ? "Search" : selected && selected.kind === "control" ? "Run" : "Open")
             + (root.mode === "files" || root.parentFile ? "   <font color='" + Theme.good + "'>Alt+P</font> Reveal"
                 : selected && selected.panel ? "   <font color='" + Theme.good + "'>Alt+P</font> Panel" : "")
+            + (root.mode === "local" && Commands.pinDescriptor(selected) ? "   <font color='" + Theme.good + "'>Alt+S</font> Pin/unpin" : "")
             + "   <font color='" + Theme.good + "'>Alt+→</font> Actions   <font color='" + Theme.good
             + "'>Ctrl+L</font> Search   <font color='" + Theme.good + "'>Esc</font> " + (root.parentApp || root.parentFile ? "Back" : "Close")
         textFormat: Text.RichText

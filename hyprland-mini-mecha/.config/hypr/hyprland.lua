@@ -29,7 +29,7 @@ hl.env("__GLX_VENDOR_LIBRARY_NAME", "nvidia")
 ------------------
 
 -- Internal panel, left.
-hl.monitor({
+atelier_display_controls.configure({
     output        = "eDP-2",
     mode          = "2560x1600@165",
     position      = "0x0",
@@ -46,7 +46,7 @@ for _, output in ipairs({
     { name = "DP-4", mode = "3840x2160@120" },
     { name = "DP-5", mode = "3840x2160@120" },
 }) do
-    hl.monitor({
+    atelier_display_controls.configure({
         output        = output.name,
         mode          = output.mode,
         position      = "2560x0",

@@ -23,7 +23,7 @@ class LauncherGuiTest(unittest.TestCase):
                 shutil.copytree(CONFIG, target)
                 shutil.copyfile(ROOT / 'tests/atelier-launcher.qml', target / 'test.qml')
                 process = subprocess.Popen([QS, '-p', str(target / 'test.qml'), '--no-color'],
-                                           env=dict(os.environ, QT_SCALE_FACTOR=scale),
+                                           env=dict(os.environ, QT_SCALE_FACTOR=scale, XDG_CONFIG_HOME=str(Path(directory) / 'config')),
                                            stdout=log, stderr=subprocess.STDOUT)
                 try:
                     def ipc(*args):
@@ -40,6 +40,33 @@ class LauncherGuiTest(unittest.TestCase):
                         time.sleep(.05)
                     self.assertIsNone(process.poll())
                     state = lambda: json.loads(ipc('status'))
+                    def wait_pins(predicate):
+                        deadline = time.monotonic() + 5
+                        while time.monotonic() < deadline:
+                            current = state()
+                            if predicate(current):
+                                return current
+                            time.sleep(.02)
+                        self.fail('Pin state did not settle: ' + json.dumps(state()))
+                    ipc('preparePins')
+                    wait_pins(lambda s: s['pinsReady'] and not s['pinsBusy'])
+                    ipc('query', 'thunar')
+                    ipc('key', 'Alt+S')
+                    wait_pins(lambda s: len(s['pins']) == 1 and not s['pinsBusy'])
+                    self.assertEqual(state()['requests'], [], 'Pinning must never launch')
+                    ipc('query', '')
+                    self.assertEqual(state()['rows'][0]['id'], 'thunar.desktop')
+                    self.assertTrue(state()['rows'][0]['pinned'])
+                    saved = Path(directory) / 'config/atelier/command-pins.json'
+                    self.assertEqual(json.loads(saved.read_text())['pins'], [{'kind': 'app', 'id': 'thunar.desktop'}])
+                    ipc('disconnectPins')
+                    wait_pins(lambda s: not s['pinsReady'])
+                    ipc('key', 'Alt+S')  # disconnected pin clicks must not be queued
+                    ipc('preparePins')
+                    wait_pins(lambda s: s['pinsReady'] and not s['pinsBusy'])
+                    self.assertEqual(len(state()['pins']), 1)
+                    ipc('key', 'Alt+S')
+                    wait_pins(lambda s: not s['pins'] and not s['pinsBusy'])
                     ipc('rankingDevice', 'true')
                     for query, identifier in (('Code', 'code.desktop'), ('ghossty', 'ghostty.desktop'),
                                               ('thnuar', 'thunar.desktop'), ('vsc', 'vscode.desktop')):
@@ -245,6 +272,19 @@ class LauncherGuiTest(unittest.TestCase):
                     self.assertEqual(state()['requests'][-1]['mode'], 'work')
                     self.assertEqual(state()['requests'][-1]['query'], 'dotfiles')
                     self.assertFalse(state()['requests'][-1]['submit'])
+                    # Missing pins remain removable, never launchable.
+                    ipc('clear')
+                    ipc('query', 'thunar')
+                    ipc('key', 'Alt+S')
+                    wait_pins(lambda s: len(s['pins']) == 1 and not s['pinsBusy'])
+                    ipc('removeThunar')
+                    ipc('query', '')
+                    self.assertTrue(state()['rows'][0]['disabled'])
+                    self.assertEqual(state()['rows'][0]['id'], 'thunar.desktop')
+                    ipc('key', 'Return')
+                    self.assertEqual(state()['requests'], [])
+                    ipc('key', 'Alt+S')
+                    wait_pins(lambda s: not s['pins'] and not s['pinsBusy'])
                 finally:
                     process.terminate()
                     process.wait(timeout=5)

@@ -16,8 +16,8 @@ PanelWindow {
     WlrLayershell.layer: WlrLayer.Overlay
     WlrLayershell.keyboardFocus: visible ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
     color: "transparent"
-    property bool centered: ["launcher", "ai", "updates", "bindings", "power", "clipboard"].includes(shell.panel)
-    property real preferredWidth: shell.panel === "bindings" ? 940 : shell.panel === "ai" ? 820 : shell.panel === "updates" ? 740 : ["launcher", "clipboard"].includes(shell.panel) ? 680 : shell.panel === "sharing" ? 620 : shell.panel === "battery" ? 560 : shell.panel === "power" ? 460 : 420
+    property bool centered: ["launcher", "ai", "updates", "displays", "bindings", "power", "clipboard"].includes(shell.panel)
+    property real preferredWidth: shell.panel === "bindings" ? 940 : shell.panel === "ai" ? 820 : ["updates", "displays"].includes(shell.panel) ? 740 : ["launcher", "clipboard"].includes(shell.panel) ? 680 : shell.panel === "sharing" ? 620 : shell.panel === "battery" ? 560 : shell.panel === "power" ? 460 : 420
     property real preferredHeight: ({ bindings: 700, launcher: 640, ai: 760, updates: 720, audio: 270, network: 650,
                                       calendar: 430, power: 340, notifications: 570, audioDevices: 570,
                                       bluetooth: 570, media: 430, tray: 470, clipboard: 620, sharing: 760 })[shell.panel] || 300
@@ -38,7 +38,7 @@ PanelWindow {
         Accessible.role: Accessible.Pane
         Accessible.name: ({ launcher: "Command center", ai: "AI Ask and Work", updates: "Desktop updates", bindings: "Keyboard shortcuts", audio: "Sound", audioDevices: "Audio devices",
             bluetooth: "Bluetooth", media: "Media", tray: "System tray", network: "Connectivity", calendar: "Calendar",
-             power: "Session and power", battery: "Battery and charging", notifications: "Notifications", clipboard: "Clipboard", sharing: "Screen sharing" })[shell.panel] || "Atelier"
+              power: "Session and power", battery: "Battery and charging", displays: "Docking and displays", notifications: "Notifications", clipboard: "Clipboard", sharing: "Screen sharing" })[shell.panel] || "Atelier"
         width: Math.min(window.preferredWidth, window.width - 32)
         height: Math.min(contents.item && contents.item.panelHeight !== undefined ? contents.item.panelHeight : window.preferredHeight,
                          window.height - Theme.barHeight - 40)
@@ -80,7 +80,8 @@ PanelWindow {
                          case "launcher": return launcher;
                           case "ai": return ai;
                            case "updates": return updates;
-                         case "battery": return battery;
+                          case "battery": return battery;
+                          case "displays": return displays;
                         case "bindings": return bindings;
                         case "audio": return audio;
                         case "audioDevices": return audioDevices;
@@ -121,6 +122,7 @@ PanelWindow {
     Component { id: ai; AIPanel { shell: window.shell } }
     Component { id: updates; UpdatePanel { shell: window.shell } }
     Component { id: battery; BatteryPanel { shell: window.shell } }
+    Component { id: displays; DisplayPanel { shell: window.shell } }
     Component { id: bindings; Bindings { shell: window.shell } }
     Component { id: audio; AudioPanel { shell: window.shell } }
     Component { id: audioDevices; AudioDevicesPanel { shell: window.shell } }

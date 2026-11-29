@@ -5,6 +5,7 @@
 -- this and colors.lua resolve regardless of which stow package provides them.
 
 local colors = require("colors")
+local displays = require("display_controls")
 
 
 ------------------
@@ -13,7 +14,7 @@ local colors = require("colors")
 
 -- Generic HDR default applied to ANY output. Machines with a known multi-head
 -- layout (the laptop) override specific outputs on top of this in their own file.
-hl.monitor({
+displays.configure({
     output        = "",
     mode          = "preferred",
     position      = "auto",

@@ -114,3 +114,23 @@ const parent = { ...app('zen.desktop', 'Zen Browser'), actions: [
 assert.equal(context.results([], 'privte', parent, [])[0]?.action, 'private');
 assert.equal(context.results([], '', parent, [])[0]?.kind, 'app');
 """)
+
+    def test_pins_lead_empty_results_without_overriding_relevance_or_duplicating_actions(self):
+        self.run_js("""
+const apps = [app('notes.desktop', 'Notes', 'Code examples'), app('code.desktop', 'Code'),
+    {...app('zen.desktop', 'Zen'), actions: [{ id: 'private', name: 'Private Window' }]}];
+const shell = {pinService: {pins: [{kind:'app', id:'notes.desktop'},
+    {kind:'action', id:'zen.desktop', action:'private'}, {kind:'panel', id:'battery'}]}};
+const run = q => context.results(apps, q, null, [], shell);
+assert.equal(run('')[0].id, 'notes.desktop');
+assert.equal(run('')[1].action, 'private');
+assert.equal(run('code')[0].id, 'code.desktop');
+assert.equal(run('private').filter(r => r.action === 'private').length, 1);
+assert.equal(context.pinDescriptor({kind:'control', id:'shutdown'}), null);
+assert.equal(context.pinDescriptor({kind:'file', id:'private.txt'}), null);
+assert.equal(run('')[0].pinned, true);
+const missing = context.results([], '', null, [], shell).find(r => r.id === 'notes.desktop');
+assert.equal(missing.disabled, true);
+assert.equal(missing.pin.id, 'notes.desktop');
+assert.ok(!run('').some(r => r.kind === 'control'));
+""")

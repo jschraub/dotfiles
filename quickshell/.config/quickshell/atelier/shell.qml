@@ -17,6 +17,8 @@ ShellRoot {
     property var aiService: ai
     property var updateService: updates
     property var batteryService: batteryControls
+    property var displayService: displayControls
+    property var pinService: commandPins
     property var bindings: []
     property var bindingContext: ({ tabs: [], tools: [], selected: "desktop" })
     property int bindingRequest: 0
@@ -53,7 +55,7 @@ ShellRoot {
         chosenScreen = output || focusedScreen();
         panel = panel === name ? "" : name;
         message = "";
-        if (panel === "launcher") send("apps");
+        if (panel === "launcher") { send("apps"); commandPins.prepare(); }
         if (panel === "bindings") {
             bindingWindowAddress = lastApplication.address || "";
             refreshBindings();
@@ -65,6 +67,8 @@ ShellRoot {
         if (panel === "updates") updates.prepare();
         batteryControls.visibility(panel === "battery");
         if (panel === "battery") batteryControls.prepare();
+        displayControls.visibility(panel === "displays");
+        if (panel === "displays") displayControls.prepare();
         if (panel !== "launcher") files.hide();
     }
     function showAI(mode, draft, query, submit, model) {
@@ -74,6 +78,7 @@ ShellRoot {
         ai.prepare(mode || "ask", draft || "", query || "", !!submit, model);
         updates.visibility(false);
         batteryControls.visibility(false);
+        displayControls.visibility(false);
     }
     function refreshBindings() {
         bindingContext = { tabs: [], tools: [], selected: "desktop" };
@@ -90,7 +95,7 @@ ShellRoot {
         message = "";
         send("power", { choice: choice });
     }
-    function close() { panel = ""; message = ""; files.hide(); ai.visibility(false); updates.visibility(false); batteryControls.visibility(false); }
+    function close() { panel = ""; message = ""; files.hide(); ai.visibility(false); updates.visibility(false); batteryControls.visibility(false); displayControls.visibility(false); }
     function receive(line) {
         try {
             const event = JSON.parse(line);
@@ -138,7 +143,7 @@ ShellRoot {
     IpcHandler {
         target: "shell"
         function toggle(name: string): void {
-            if (["launcher", "ai", "updates", "battery", "bindings", "audio", "audioDevices", "bluetooth", "media", "tray", "network", "calendar", "notifications", "power", "clipboard", "sharing"].includes(name)) root.open(name);
+            if (["launcher", "ai", "updates", "battery", "displays", "bindings", "audio", "audioDevices", "bluetooth", "media", "tray", "network", "calendar", "notifications", "power", "clipboard", "sharing"].includes(name)) root.open(name);
         }
         function showOsd(kind: string, percent: int, muted: bool): void { osd.show(kind, percent, muted); }
         function wallpaperReady(): bool {
@@ -188,6 +193,8 @@ ShellRoot {
     Timer { id: restartBackend; interval: 2000; onTriggered: backend.running = true }
     CommandControls { id: controlActions; shell: root }
     BatteryService { id: batteryControls }
+    DisplayService { id: displayControls }
+    PinService { id: commandPins }
     FileService { id: files; onOpened: if (root.panel === "launcher") root.close() }
     AIService { id: ai; shell: root }
     UpdateService { id: updates }

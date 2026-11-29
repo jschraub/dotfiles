@@ -4,6 +4,7 @@ const panels = [
     { id: "ai", name: "AI Ask and Work", description: "Quick questions and OpenCode work sessions", keywords: "agents models providers chatgpt claude local opencode", icon: "applications-science" },
     { id: "updates", name: "Desktop updates", description: "Cached status, explicit checks and reviewed updates", keywords: "update upgrade deployment revision version packages", icon: "software-update-available" },
     { id: "battery", name: "Battery and charging", description: "Battery health, charge limits and power profiles", keywords: "laptop battery charging charge limit power saver balanced performance energy", icon: "battery" },
+    { id: "displays", name: "Docking and displays", description: "Connected outputs, lid state and reviewed session layout", keywords: "monitor screen resolution refresh scale docking laptop external extend", icon: "video-display" },
     { id: "network", name: "Wi-Fi and network", description: "Connections, Wi-Fi, VPN and connectivity", keywords: "wifi wireless internet vpn", icon: "network-wireless" },
     { id: "bluetooth", name: "Bluetooth", description: "Devices, pairing and Bluetooth power", keywords: "headphones mouse keyboard pair", icon: "bluetooth" },
     { id: "audio", name: "Sound", description: "Volume, microphone and audio controls", keywords: "audio speaker mute microphone", icon: "audio-volume-high" },
@@ -124,6 +125,18 @@ function compareText(left, right) {
 function identity(row) {
     return [row.kind || "", row.id || "", row.action || "", row.uuid || "",
             row.target ? row.target.address || row.target.name || "" : ""].join("\u0000");
+}
+
+function pinDescriptor(row) {
+    if (!row || !["app", "action", "panel", "web-mode", "calc-mode", "ai-mode", "file-mode"].includes(row.kind)) return null;
+    if (row.pin) return row.pin;
+    const pin = { kind: row.kind, id: row.id };
+    if (row.kind === "action") pin.action = row.action;
+    return pin;
+}
+
+function pinIdentity(pin) {
+    return pin ? [pin.kind, pin.id, pin.action || ""].join("\u0000") : "";
 }
 
 function control(id, name, aliases, panel, description, extra) {
@@ -264,7 +277,9 @@ function results(apps, query, parent, controlRows, shell) {
             , { kind: "file-mode", id: "files", name: "Find a file", description: "@ filename   Home files, or @. to include hidden entries", icon: "folder", keywords: "fuzzy file search" }
         ]).concat(apps.map(a => Object.assign({ kind: "app" }, a)));
         // Actions are discoverable directly by search as well as in the app submenu.
-        if (query.trim()) apps.forEach(app => (app.actions || []).forEach(a => {
+        const pins = shell && shell.pinService ? shell.pinService.pins : [];
+        apps.forEach(app => (app.actions || []).forEach(a => {
+            if (!query.trim() && !pins.some(p => p.kind === "action" && p.id === app.id && p.action === a.id)) return;
             rows.push({ kind: "action", id: app.id, action: a.id,
                 name: app.name + ": " + a.name, description: "Application action",
                 icon: app.icon, keywords: a.id });
@@ -272,17 +287,30 @@ function results(apps, query, parent, controlRows, shell) {
         if (query.trim()) rows = (controlRows || []).concat(rows);
         const volume = shell ? volumeCommand(query, shell) : null;
         if (volume) rows.unshift(volume);
+        // Resolve identities against the current catalog, never stored commands.
+        for (const pin of pins) {
+            if (!rows.some(r => pinIdentity(pinDescriptor(r)) === pinIdentity(pin)))
+                rows.push({ kind: pin.kind, id: pin.id, action: pin.action, pin: pin,
+                    name: "Unavailable pin: " + pin.id + (pin.action ? " / " + pin.action : ""),
+                    description: "No longer in the catalog. Unpin to remove.", disabled: true });
+        }
     }
     const prepared = queryTerms(query);
-    return rows.map((r, i) => ({ row: r, rank: r.exact && prepared.valid ? 1100 * 1000 : matchScore(r, prepared), index: i }))
+    const pins = shell && shell.pinService ? shell.pinService.pins : [];
+    return rows.map((r, i) => {
+        const order = pins.findIndex(p => pinIdentity(p) === pinIdentity(pinDescriptor(r)));
+        return { row: Object.assign({}, r, { pinned: order >= 0 }), pinOrder: order,
+            rank: r.exact && prepared.valid ? 1100 * 1000 : matchScore(r, prepared), index: i };
+    })
         .filter(r => r.rank >= 0)
         .sort((a, b) => {
             // Relevance comes first. Controls win only equally strong matches,
             // not because an unrelated description happened to contain a word.
             const category = r => r.row.kind === "control" ? 0 : r.row.kind === "panel" ? 2 : 1;
-            return prepared.term ? b.rank - a.rank || category(a) - category(b)
+            const pinned = r => r.pinOrder < 0 ? pins.length : r.pinOrder;
+            return prepared.term ? b.rank - a.rank || pinned(a) - pinned(b) || category(a) - category(b)
                 || compareText(normalize(a.row.name), normalize(b.row.name))
                 || compareText(identity(a.row), identity(b.row)) || a.index - b.index
-                                 : a.index - b.index;
+                                 : pinned(a) - pinned(b) || a.index - b.index;
         }).map(r => r.row);
 }

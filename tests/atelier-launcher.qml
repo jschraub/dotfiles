@@ -16,6 +16,7 @@ ShellRoot {
         property var commandController: controls
         property var fileService: fileFake
         property var aiService: aiFake
+        property var pinService: pins
         property var controlContext: ({ connections: [], proton: false })
         property var apps: [
             { id: "zen.desktop", name: "Zen Browser", description: "Browse the web", keywords: "browser",
@@ -105,6 +106,7 @@ ShellRoot {
         function setDefault(node, input) { selection = node.name; }
     }
     Atelier.CommandControls { id: controls; shell: fake }
+    Atelier.PinService { id: pins }
     FloatingWindow {
         id: window
         implicitWidth: 680; implicitHeight: 590
@@ -132,6 +134,9 @@ ShellRoot {
             fake.searchProvider = { available: available, name: "Zen Browser", reason: "Unsupported browser" };
         }
         function clear(): void { fake.requests = []; }
+        function preparePins(): void { pins.prepare(); }
+        function disconnectPins(): void { pins.worker.running = false; }
+        function removeThunar(): void { fake.apps = fake.apps.filter(app => app.id !== "thunar.desktop"); }
         function reply(ok: bool): void {
             controls.backendResult({ action: "command-control", requestId: controls.backendPending,
                 ok: ok, message: ok ? "" : "Test failure" });
@@ -151,7 +156,7 @@ ShellRoot {
         function status(): string {
             return JSON.stringify({ rows: launcher.filtered.map(r => ({
                     id: r.id, kind: r.kind, name: r.name, action: r.action,
-                    panel: r.panel, disabled: !!r.disabled, description: r.description
+                    panel: r.panel, disabled: !!r.disabled, pinned: !!r.pinned, description: r.description
                 })), mode: launcher.mode,
                 parent: launcher.parentApp ? launcher.parentApp.id : "",
                 index: find(launcher, "command-results").currentIndex,
@@ -160,7 +165,8 @@ ShellRoot {
                 requests: fake.requests, panel: fake.panel, busy: controls.busy,
                 bluetooth: adapter.enabled, quiet: notification.dnd, message: fake.message,
                 device: services.selection, playing: player.isPlaying, next: player.nextCount,
-                fileHidden: fileFake.hidden, fileParent: launcher.parentFile ? launcher.parentFile.name : "" });
+                fileHidden: fileFake.hidden, fileParent: launcher.parentFile ? launcher.parentFile.name : "",
+                pins: pins.pins, pinsReady: pins.available, pinsBusy: pins.busy, pinsMessage: pins.message });
         }
     }
     function find(item, name) {

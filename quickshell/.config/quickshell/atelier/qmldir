@@ -19,6 +19,9 @@ UpdateService 1.0 UpdateService.qml
 UpdatePanel 1.0 UpdatePanel.qml
 BatteryService 1.0 BatteryService.qml
 BatteryPanel 1.0 BatteryPanel.qml
+PinService 1.0 PinService.qml
+DisplayService 1.0 DisplayService.qml
+DisplayPanel 1.0 DisplayPanel.qml
 Bindings 1.0 Bindings.qml
 AudioPanel 1.0 AudioPanel.qml
 VolumeWheel 1.0 VolumeWheel.qml
