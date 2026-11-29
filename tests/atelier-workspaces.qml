@@ -1,9 +1,11 @@
 import QtQuick
+import QtTest
 import Quickshell
 import Quickshell.Io
 import "." as Atelier
 
 ShellRoot {
+    TestCase { id: imageProbe; when: false }
     TextMetrics { id: metrics }
     QtObject {
         id: fakeShell
@@ -44,16 +46,31 @@ ShellRoot {
         }
         function preview(enabled: bool): void { fakeShell.preview = enabled; }
         function activateAI(): void { find(bar.contentItem, "ai-control").clicked(); }
+        function aiPixels(): string {
+            const button = find(bar.contentItem, "ai-control");
+            const image = imageProbe.grabImage(button);
+            let strokePixels = 0;
+            for (let y = 0; y < image.height; y++) {
+                for (let x = 0; x < image.width; x++) {
+                    if (image.alpha(x, y) > 38
+                            && image.red(x, y) + image.green(x, y) + image.blue(x, y) > 400) strokePixels++;
+                }
+            }
+            return JSON.stringify({ width: image.width, height: image.height, strokePixels: strokePixels });
+        }
         function status(): string {
             const applications = find(bar.contentItem, "applications-control");
             const ai = find(bar.contentItem, "ai-control");
-            const aiIcon = find(ai.contentItem, "ai-icon");
+            const aiIcon = find(ai.contentItem, "button-label");
             const aiCaption = find(ai.contentItem, "ai-caption");
+            metrics.font = aiIcon.font; metrics.text = aiIcon.text;
+            const aiInk = metrics.tightBoundingRect;
+            const aiPosition = aiIcon.mapToItem(ai, 0, 0);
             const aiGeometry = { name: ai.Accessible.name, text: ai.text, selected: ai.selected,
-                captionPresent: !!aiCaption, icon: aiIcon.name, iconReady: aiIcon.status === Image.Ready,
-                iconVisible: aiIcon.visible, height: ai.height,
-                iconCenter: aiIcon.mapToItem(ai, 0, aiIcon.height / 2).y,
-                iconCenterX: aiIcon.mapToItem(ai, aiIcon.width / 2, 0).x,
+                captionPresent: !!aiCaption, customIcon: !!find(ai.contentItem, "ai-icon"),
+                iconVisible: aiIcon.visible, height: ai.height, iconWidth: aiInk.width, iconHeight: aiInk.height,
+                iconCenter: aiPosition.y + aiIcon.baselineOffset + aiInk.y + aiInk.height / 2,
+                iconCenterX: aiPosition.x + aiInk.x + aiInk.width / 2,
                 x: ai.mapToItem(bar.contentItem, 0, 0).x, width: ai.width,
                 applicationsRight: applications.mapToItem(bar.contentItem, applications.width, 0).x,
                 workspaceLeft: find(bar.contentItem, "workspace-1").mapToItem(bar.contentItem, 0, 0).x };

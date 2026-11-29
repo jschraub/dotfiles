@@ -56,7 +56,9 @@ Coverage includes:
   acronym matches stay local, power actions receive no typo correction, and
   typing/highlighting never executes anything. JavaScript ranking tests also
   verify stable ties, multiword matching, normalization and oversized queries.
-- Built-in and missing native icons without a desktop icon theme.
+- Built-in and missing native icons without a desktop icon theme. The native AI
+  bar test checks the Nerd Font brain glyph's bounds, alignment and actual
+  painted pixels, rejecting a zero-width glyph or a window-sized image grab.
 - Rejected Ask submissions: visible error, restored draft, cleared busy state,
   no replay on refresh/close.
 - A stopped AI bridge and an unavailable OpenCode service.

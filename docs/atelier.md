@@ -32,6 +32,8 @@ side padding. Hyprland window borders use the same 1px width as menu control
 outlines; active/inactive window colors are unchanged.
 The left side is **Applications → AI icon → separator → workspaces**. The icon-only AI button opens the
 Ask/Work panel on that bar's output. It never submits a prompt on open.
+The AI icon is the Nerd Font brain glyph (`nf-md-brain`), rendered and sized as
+text just like Keep awake. It has no visible AI label or SVG image dependency.
 Shared dropdowns, focus and empty-state conventions are documented in
 [UI consistency](ui-consistency.md).
 
