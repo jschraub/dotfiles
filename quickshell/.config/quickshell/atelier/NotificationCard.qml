@@ -16,10 +16,35 @@ Rectangle {
         anchors { left: parent.left; right: parent.right; top: parent.top; margins: 14 }
         spacing: 8
         RowLayout {
-            Image {
-                visible: !!root.record.icon
-                source: !root.record.icon ? "" : root.record.icon.startsWith("/") || root.record.icon.startsWith("file:") ? root.record.icon : Quickshell.iconPath(root.record.icon)
-                sourceSize.width: 18; sourceSize.height: 18
+            Item {
+                objectName: "notification-icon"
+                id: appIcon
+                Layout.preferredWidth: 18; Layout.preferredHeight: 18
+                readonly property string resolved: !root.record.icon ? ""
+                    : root.record.icon.startsWith("/") || root.record.icon.startsWith("file:")
+                        ? root.record.icon : Quickshell.iconPath(root.record.icon, true)
+                readonly property bool nativeReady: !!resolved && nativeIcon.status === Image.Ready
+                Accessible.ignored: true
+                Image {
+                    id: nativeIcon
+                    objectName: "notification-native-icon"
+                    anchors.fill: parent
+                    source: appIcon.resolved
+                    visible: appIcon.nativeReady
+                    sourceSize.width: 18; sourceSize.height: 18
+                    fillMode: Image.PreserveAspectFit
+                    Accessible.ignored: true
+                }
+                Label {
+                    objectName: "notification-fallback-icon"
+                    anchors.fill: parent
+                    visible: !appIcon.nativeReady
+                    text: "󰂜"; font.pixelSize: 18; color: Theme.muted
+                    elide: Text.ElideNone
+                    horizontalAlignment: Text.AlignHCenter
+                    verticalAlignment: Text.AlignVCenter
+                    Accessible.ignored: true
+                }
             }
             Label { text: root.record.app || "Notification"; color: Theme.accent; font.pixelSize: 11; Layout.fillWidth: true }
             ActionButton { text: "×"; implicitWidth: 28; implicitHeight: 28; hint: "Dismiss notification"; Accessible.name: "Dismiss notification from " + (root.record.app || "application"); onClicked: root.service.remove(root.record.id) }

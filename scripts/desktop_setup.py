@@ -17,7 +17,7 @@ import sys
 import tempfile
 
 from check_setup import Audit, registry
-from update_desktop import Updater, UpdateError, update_lock
+from update_desktop import Updater, UpdateError, update_lock, stow_ignored
 from matrix_releases import MatrixReleases, ReleaseError
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -273,7 +273,8 @@ class SetupManager:
             raise SetupError('Reviewed setup requires main tracking origin/main.')
         packages = {package for item in entries for package in entries[item][1]}
         packages.update(('hyprland-common', 'hyprland-mini-mecha', 'hyprland-oki-mecha', 'editor'))
-        if any(name and name.split('/')[0] in packages for name in self.git('ls-files', '--others', '-z').split('\0')):
+        if any(name and name.split('/')[0] in packages and not stow_ignored(name)
+               for name in self.git('ls-files', '--others', '-z').split('\0')):
             raise SetupError('Untracked files inside managed Stow sources need review before setup.')
         for operation in ('MERGE_HEAD', 'CHERRY_PICK_HEAD', 'REVERT_HEAD', 'rebase-merge', 'rebase-apply'):
             if (self.root / self.git('rev-parse', '--git-path', operation)).exists():

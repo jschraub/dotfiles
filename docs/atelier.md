@@ -117,6 +117,10 @@ shell. Active notifications survive QML reload through Quickshell's tracking;
 expired history and DND do not persist across a full shell restart. Inline reply,
 notification body HTML/hyperlinks and action icons are intentionally not
 advertised. Notification text is rendered as plain text.
+Notification app icons use the sender's installed theme icon or local image when
+available. Missing names, unreadable files and unsupported images fall back to a
+Nerd Font bell, never Quickshell's magenta missing-icon placeholder. An icon-only
+notification replacement refreshes the snapshot without changing its actions.
 
 ### Advanced boot options
 

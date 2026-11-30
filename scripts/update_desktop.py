@@ -9,6 +9,7 @@ import json
 import os
 from pathlib import Path
 import pwd
+import re
 import shlex
 import shutil
 import socket
@@ -21,6 +22,15 @@ from install_access import FILES, greeter_config
 
 ROOT = Path(__file__).resolve().parents[1]
 MACHINES = ('mini-mecha', 'oki-mecha')
+# Match setup.sh safe_stow exactly. Git ignores are deliberately NOT a deploy
+# allowlist: ignored credentials/backups still block if Stow could link them.
+STOW_IGNORE = r'(^|/)__pycache__($|/)|\.py[co]$'
+
+
+def stow_ignored(path):
+    return bool(re.search(STOW_IGNORE, path))
+
+
 # Anchors identify existing installations, not merely installed application packages.
 ANCHORS = {
     'hyprland': ('hyprland-{machine}/.config/hypr/hyprland.lua',),
@@ -129,7 +139,7 @@ class Updater:
         packages = self.stow_packages(items, entries, machine)
         # Include ignored files too: Stow does not use Git's ignore rules.
         untracked = self.git('ls-files', '--others', '-z').split('\0')
-        unsafe = [name for name in untracked if name and name.split('/')[0] in packages]
+        unsafe = [name for name in untracked if name and name.split('/')[0] in packages and not stow_ignored(name)]
         if unsafe:
             raise UpdateError('Untracked files inside managed Stow sources could be installed; move them aside first:\n' + '\n'.join(unsafe))
         return machine, items, entries
@@ -430,7 +440,7 @@ class Updater:
             if not shutil.which('stow'):
                 print('Stow simulation deferred until its missing dependency is installed.')
                 return
-            self.run(['stow', '--simulate', '--restow', '--no-folding', '--dir', self.root,
+            self.run(['stow', '--simulate', '--restow', '--no-folding', '--ignore=' + STOW_IGNORE, '--dir', self.root,
                       '--target', self.home, *packages], capture=True)
 
     def audit(self, plan):
@@ -471,7 +481,8 @@ class Updater:
                 raise UpdateError('Required dependencies are still unsatisfied: ' + ' '.join(remaining))
         self.simulate_stow(plan['stow'])
         if plan['stow']:
-            self.run(['stow', '--restow', '--no-folding', '--dir', self.root, '--target', self.home, *plan['stow']])
+            self.run(['stow', '--restow', '--no-folding', '--ignore=' + STOW_IGNORE,
+                      '--dir', self.root, '--target', self.home, *plan['stow']])
         if 'theme' in plan['selected']:
             self.run([sys.executable, '-B', 'scripts/apply_theme.py'])
         elif 'hyprland' in plan['selected']:

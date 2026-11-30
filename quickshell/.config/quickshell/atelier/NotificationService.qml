@@ -58,6 +58,7 @@ Scope {
                 function onBodyChanged() { root.capture(modelData); }
                 function onExpireTimeoutChanged() { root.capture(modelData); }
                 function onAppNameChanged() { root.capture(modelData); }
+                function onAppIconChanged() { root.capture(modelData); }
                 function onImageChanged() { root.capture(modelData); }
                 function onUrgencyChanged() { root.capture(modelData); }
             }

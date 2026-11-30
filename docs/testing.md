@@ -108,6 +108,12 @@ Coverage includes:
 - Shared controls at 1×, 1.5× and 2× cover keyboard versus mouse focus,
   dropdown selection without execution, Escape without closing the panel,
   popup-aware Tab traversal and accessible empty-state descriptions.
+- Fake notification cards at 1×, 1.5× and 2× check missing/broken image fallback,
+  local PNG/file-URI icons and pixels in the actual header. They do not own the
+  notification service. Private-bus protocol checks cover icon-only replacement.
+- Updater/setup fixtures allow generated Python bytecode only when the matching
+  Stow ignore policy also excludes it from deployment. Real GNU Stow tests use
+  disposable homes. Bytecode is never deleted and ignored secrets still block.
 
 Native PanelWindow tests need a Wayland compositor. They are not silently
 substituted with an offscreen window. Run existing opt-in checks locally:

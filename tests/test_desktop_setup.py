@@ -78,6 +78,21 @@ class DesktopSetupTest(unittest.TestCase):
         self.assertFalse(report['healthy'])
         self.assertFalse(any(command[0] in ('sudo', 'stow') for command in self.commands))
 
+    def test_reviewed_setup_allows_only_stow_ignored_bytecode_not_other_ignored_files(self):
+        original = self.manager.run
+        files = 'quickshell/.config/quickshell/atelier/__pycache__/backend.cpython-314.pyc\0'
+        def run(argv, **kwargs):
+            if argv[:2] == ['git', 'ls-files']:
+                return subprocess.CompletedProcess(argv, 0, files, '')
+            return original(argv, **kwargs)
+        self.manager.run = run
+        self.assertEqual(self.manager.validate_checkout()[0], 'mini-mecha')
+        for name in ('quickshell/.config/quickshell/atelier/local.qml',
+                     'keyring/.local/lib/atelier-keyring/private.keyring'):
+            files = name + '\0'
+            with self.subTest(name=name), self.assertRaisesRegex(setup.SetupError, 'Untracked files'):
+                self.manager.validate_checkout()
+
     def test_profiles_require_matrix_on_laptop_but_not_desktop(self):
         laptop = self.manager.inspect()
         self.assertIn('matrix', laptop['required'])

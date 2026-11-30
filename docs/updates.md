@@ -238,7 +238,11 @@ fish --no-config ~/.config/upall/custom.fish
 - Requires clean tracked files on `main` tracking `origin/main`. Never resets,
   stashes, switches branches, force-pulls, or discards local changes. Untracked
   files are retained; untracked/ignored files inside managed Stow source packages
-  block an update because they could accidentally be installed.
+   block an update because they could accidentally be installed. The exception
+   is the explicit Stow ignore policy: `__pycache__/`, `*.pyc` and `*.pyo` are
+   excluded from both preflight and Stow simulation/deployment, matching setup.
+   These generated files are left untouched. Other Git-ignored files, including
+   credentials and backups, still block if Stow could install them.
 - Fetches only after approval, then allows only a fast-forward to `origin/main`.
   Ahead/diverged local branches stop for manual resolution. Pulling linked files
   can itself trigger application auto-reloads; the confirmation says so.

@@ -15,7 +15,8 @@ ShellRoot {
             return JSON.stringify({ count: notifications.history.length,
                 live: notifications.history.filter(n => n.live).length,
                 toasts: notifications.toastItems.length,
-                titles: notifications.history.map(n => n.title),
+                 titles: notifications.history.map(n => n.title),
+                 icons: notifications.history.map(n => n.icon),
                 timeouts: notifications.history.map(n => n.live ? n.live.expireTimeout : null) });
         }
         function clear(): void { notifications.clear(); }

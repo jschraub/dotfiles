@@ -47,16 +47,18 @@ class NotificationTest(unittest.TestCase):
                     "org.freedesktop.Notifications.GetServerInformation",
                 ], env=env, text=True, timeout=5)
                 self.assertIn("quickshell", information.lower())
-                def notify(title, replacement=0, timeout=10000, actions="[]", hints="{}"):
+                def notify(title, replacement=0, timeout=10000, actions="[]", hints="{}", icon=""):
                     result = subprocess.run([
                         "gdbus", "call", "--session", "--dest", "org.freedesktop.Notifications",
                         "--object-path", "/org/freedesktop/Notifications", "--method",
                         "org.freedesktop.Notifications.Notify", "Atelier test", str(replacement),
-                        "", title, "A <literal> body", actions, hints, str(timeout),
+                        icon, title, "A <literal> body", actions, hints, str(timeout),
                     ], env=env, text=True, capture_output=True, check=True, timeout=5)
                     return int(result.stdout.split("uint32 ")[1].split(",")[0])
                 first = notify("Original")
                 self.assertEqual(status()["live"], 1)
+                notify("Original", replacement=first, icon="fixture-updated-icon")
+                self.assertEqual(status()["icons"], ["fixture-updated-icon"])
                 replacement = notify("Updated", replacement=first, timeout=200)
                 self.assertEqual(first, replacement)
                 self.assertEqual(status()["count"], 1)
