@@ -35,6 +35,11 @@ class UpdatesGuiTest(unittest.TestCase):
     def test_machine_settings_opens_without_launching_setup(self):
         self.exercise('1', 'configure-setup')
 
+    def test_summary_hides_audit_details_until_the_information_toggle_is_activated(self):
+        for scale in ('1', '1.5', '2'):
+            with self.subTest(scale=scale):
+                self.exercise(scale, 'large-audit')
+
     def exercise(self, scale, mode=''):
         with tempfile.TemporaryDirectory() as directory, tempfile.TemporaryFile(mode='w+') as log:
             target = Path(directory) / 'atelier'
@@ -76,7 +81,27 @@ class UpdatesGuiTest(unittest.TestCase):
                     self.fail('UI did not reach expected state: ' + json.dumps(state()))
 
                 current = wait_for(lambda s: s['available'] and not s['busy'])
-                self.assertTrue(any('Cached' in text for text in current['text']))
+                if mode == 'large-audit':
+                    self.assertFalse(any('Checkout revision' in text for text in current['text']))
+                    self.assertFalse(any('component-0' == text for text in current['text']))
+                    self.assertFalse(any('Manual verification 0' in text for text in current['text']))
+                    self.assertTrue(any('No configuration drift' in text for text in current['text']))
+                    self.assertTrue(any('9' in text and 'unverified' in text for text in current['text']))
+                    ipc('focusControl', 'updates-details-toggle')
+                    ipc('key', 'Return')
+                    current = wait_for(lambda s: any('component-0' == text for text in s['text']))
+                    self.assertTrue(any('Checkout revision' in text for text in current['text']))
+                    ipc('key', 'Alt+I')
+                    current = wait_for(lambda s: not any('Checkout revision' in text for text in s['text']))
+                    self.assertFalse(any('component-0' == text for text in current['text']))
+                    self.assertEqual([json.loads(line)['action'] for line in record.read_text().splitlines()], ['status'])
+                    return
+                self.assertTrue(any('cached' in text.lower() for text in current['text']))
+                self.assertFalse(any('Checkout revision' in text for text in current['text']))
+                wait_for(lambda s: s['focused'] == ('updates-check' if mode != 'blocked' else 'updates-refresh'))
+                ipc('focusControl', 'updates-details-toggle')
+                ipc('key', 'Return')
+                current = wait_for(lambda s: any('Checkout revision' in text for text in s['text']))
                 self.assertTrue(any('aaaaaaaaaaaa' in text for text in current['text']))
                 self.assertTrue(any('bbbbbbbbbbbb' in text for text in current['text']))
                 self.assertEqual([json.loads(line)['action'] for line in record.read_text().splitlines()], ['status'])
@@ -112,7 +137,11 @@ class UpdatesGuiTest(unittest.TestCase):
                     self.assertEqual(actions.count('update'), 0)
                     self.assertEqual(actions.count('check'), 0)
                     return
-                self.assertEqual(current['focused'], 'updates-apply')
+                ipc('focusControl', 'updates-check')
+                ipc('key', 'Tab')
+                self.assertEqual(state()['focused'], 'updates-refresh')
+                ipc('key', 'Tab')
+                self.assertEqual(state()['focused'], 'updates-apply')
                 ipc('key', 'Tab')
                 self.assertEqual(state()['focused'], 'updates-update')
                 ipc('key', 'Shift+Tab')

@@ -8,25 +8,27 @@ Open **Super+Space**, search **Desktop updates**, and press Enter. Or run:
 desktop-shell toggle updates
 ```
 
-- Opening the panel or **Reaudit setup** (`Alt+R`) audits installed state and
+- Opening the panel or **Refresh** (`Alt+R`) audits installed state and
   reads cached repository metadata. It never fetches or applies changes.
 - **Check for updates** (`Alt+C`) explicitly fetches `origin` and checks
   Matrix Studio's package sources on machines where Matrix is selected. It never pulls,
   installs, deploys or writes a successful-deployment record. Git authentication
   is non-interactive and the fetch is bounded; failures are not retried.
-- **Review and update…** (`Alt+U`) opens a dedicated Ghostty window running
+- **Review update…** (`Alt+U`) opens a dedicated Ghostty window running
   the existing interactive updater. Review its plan and approve any package or
   root-owned authentication-file refresh there. Initial login/keyring migrations
    and app removal are never part of this action. After the desktop updater
    succeeds, it offers any cached Matrix Studio update for approval.
-- The panel separates current setup findings, cached incoming source changes,
-  and the historical updater verification record.
-- **Review and apply setup…** (`Alt+S`) opens the complete detected repair plan
+- The default view shows update availability, setup drift and the unverified-check
+  count. The information button (`Alt+I`) reveals revisions, component checks,
+  diagnostic findings and machine settings. Details scroll independently while
+  action buttons remain visible. Review buttons appear only when work is detected.
+- **Review setup…** (`Alt+S`) opens the complete detected repair plan
   in Ghostty. Existing setup handlers run only after approval. Refreshing the
   existing native login/lock bundle and removing explicitly retired packages
   each require separate approval. Removal uses `pacman -R`, never recursive
   dependency cleanup. Unrelated packages and foreign configuration are kept.
-- **Machine settings…** (`Alt+M`) opens the account-local profile in the editor.
+- **Machine settings…** (`Alt+M`, with information expanded) opens the account-local profile in the editor.
   Save changes and reaudit. It does not install anything.
 - Local edits, conflicting profiles, unrelated history and concurrent updates
   are not overridden. The backend revalidates before launching the terminal.

@@ -14,7 +14,9 @@ QS = shutil.which("qs")
 @unittest.skipUnless(QS, "Quickshell required for icon rendering")
 class CommandIconsTest(unittest.TestCase):
     def test_builtin_and_missing_icons_render_without_theme_at_both_scales(self):
-        for scale in ("1", "2"):
+        bar = (CONFIG / "Bar.qml").read_text()
+        self.assertIn('text: "󰧑"', bar)
+        for scale in ("1", "1.5", "2"):
             with self.subTest(scale=scale), tempfile.TemporaryDirectory() as directory:
                 target = Path(directory) / "atelier"
                 shutil.copytree(CONFIG, target)

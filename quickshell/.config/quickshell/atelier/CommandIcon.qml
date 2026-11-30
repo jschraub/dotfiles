@@ -8,17 +8,18 @@ Item {
     property bool nativeIcon: false
     property string fallbackName: "application"
     property color color: Theme.muted
+    readonly property string glyph: !nativeIcon && name === "brain" ? "󰧑" : ""
     readonly property string resolved: !nativeIcon || !name ? ""
         : name.startsWith("/") || name.startsWith("file:") ? name : Quickshell.iconPath(name, true)
     readonly property bool usingFallback: !resolved || nativeImage.status === Image.Error
-    readonly property int status: usingFallback ? fallbackImage.status : nativeImage.status
+    readonly property int status: glyph ? Image.Ready : usingFallback ? fallbackImage.status : nativeImage.status
     implicitWidth: 28
     implicitHeight: 28
     Accessible.ignored: true
 
-    // Built-in commands must not depend on the machine's Qt icon theme or fonts.
+    // Built-in commands do not depend on the machine's Qt icon theme. AI uses
+    // the same Nerd Font brain glyph as the top bar.
     readonly property var paths: ({
-        "applications-science": "M12 3v3 M9 3h6 M6 6h12v13H6Z M3 10h3 M18 10h3 M3 15h3 M18 15h3 M9 10v2 M15 10v2 M9 16h6",
         "software-update-available": "M20 8a8 8 0 0 0-14-3L3 8 M3 3v5h5 M4 16a8 8 0 0 0 14 3l3-3 M16 16h5v5",
         "battery": "M3 6h16v12H3Z M21 10v4 M7 9v6 M11 9v6 M15 9v6",
         "network-wireless": "M3 8Q12 1 21 8 M6 12q6-5 12 0 M9 16q3-3 6 0 M12 20h.01",
@@ -43,6 +44,18 @@ Item {
     })
     readonly property string drawing: paths[name] || paths[fallbackName] || paths.application
 
+    Label {
+        anchors.fill: parent
+        visible: !!root.glyph
+        text: root.glyph
+        color: root.color
+        font.pixelSize: 24
+        horizontalAlignment: Text.AlignHCenter
+        verticalAlignment: Text.AlignVCenter
+        elide: Text.ElideNone
+        Accessible.ignored: true
+    }
+
     Image {
         id: nativeImage
         anchors.fill: parent
@@ -55,8 +68,8 @@ Item {
     Image {
         id: fallbackImage
         anchors.fill: parent
-        visible: root.usingFallback
-        source: "data:image/svg+xml;utf8," + encodeURIComponent(
+        visible: !root.glyph && root.usingFallback
+        source: root.glyph ? "" : "data:image/svg+xml;utf8," + encodeURIComponent(
             '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24">'
             + '<path fill="none" stroke="' + root.color + '" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" d="'
             + root.drawing + '"/></svg>')

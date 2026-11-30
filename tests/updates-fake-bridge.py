@@ -3,6 +3,7 @@ import json
 import os
 from pathlib import Path
 import sys
+import time
 
 mode = os.environ.get('ATELIER_FAKE_UPDATES_MODE', '')
 terminal = False
@@ -69,6 +70,17 @@ for line in sys.stdin:
                                   'Installed: 1.0.0-1; available: 1.1.0-1'),
         repair_items=[] if repaired else ['ai', 'thunar', 'matrix'], retired_installed=[], manual=[]
     )
+    if mode == 'large-audit':
+        if action == 'status':
+            time.sleep(0.2)  # Results arrive after the panel has already laid out.
+        status.update(last_verified_revision='a' * 40, verified_current_checkout=True,
+                      remote=dict(cached=True, revision='a' * 40, ahead=0, behind=0),
+                      incoming_changes=[], refresh=[])
+        setup_audit.update(can_apply=False, required=['component-' + str(i) for i in range(60)],
+            components=[dict(id='component-' + str(i), mode=True, required=True, state='OK') for i in range(60)],
+            findings=[dict(component='fixture', state='UNKNOWN', label='Manual verification ' + str(i),
+                           detail='Machine-local runtime verification is still required.') for i in range(9)],
+            counts=dict(OK=619, DRIFT=0, UNKNOWN=9), matrix_update=None, repair_items=[])
     print(json.dumps(dict(type='result', requestId=request['requestId'], ok=True,
                           data=dict(status=status, setup_audit=setup_audit, checked_at=checked, terminal_active=terminal,
                                     message='Update terminal opened.' if terminal else ''))), flush=True)

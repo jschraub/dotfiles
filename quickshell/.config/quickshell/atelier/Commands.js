@@ -1,7 +1,7 @@
 .pragma library
 
 const panels = [
-    { id: "ai", name: "AI Ask and Work", description: "Quick questions and OpenCode work sessions", keywords: "agents models providers chatgpt claude local opencode", icon: "applications-science" },
+    { id: "ai", name: "AI Ask and Work", description: "Quick questions and OpenCode work sessions", keywords: "agents models providers chatgpt claude local opencode", icon: "brain" },
     { id: "updates", name: "Desktop updates", description: "Cached status, explicit checks and reviewed updates", keywords: "update upgrade deployment revision version packages", icon: "software-update-available" },
     { id: "health", name: "Desktop health", description: "Read-only setup, service and session diagnostics", keywords: "health diagnostics status failed services portal pipewire disk setup drift", icon: "preferences-system" },
     { id: "battery", name: "Battery and charging", description: "Battery health, charge limits and power profiles", keywords: "laptop battery charging charge limit power saver balanced performance energy", icon: "battery" },
@@ -274,7 +274,7 @@ function results(apps, query, parent, controlRows, shell) {
             { keywords: p.keywords + " open panel settings controls" })).concat([
             { kind: "web-mode", id: "web", name: "Web search", description: "? query   Search through your default browser and its provider", icon: "system-search", keywords: "internet browser search" },
             { kind: "calc-mode", id: "calc", name: "Calculator", description: "= expression   Calculate locally and copy the result", icon: "accessories-calculator", keywords: "math equation arithmetic" }
-            , { kind: "ai-mode", id: "ask", name: "Ask AI", description: "! question   Ask or open !work for OpenCode sessions", icon: "applications-science", keywords: "question research" }
+            , { kind: "ai-mode", id: "ask", name: "Ask AI", description: "! question   Ask or open !work for OpenCode sessions", icon: "brain", keywords: "question research" }
             , { kind: "file-mode", id: "files", name: "Find a file", description: "@ filename   Home files, or @. to include hidden entries", icon: "folder", keywords: "fuzzy file search" }
         ]).concat(apps.map(a => Object.assign({ kind: "app" }, a)));
         // Actions are discoverable directly by search as well as in the app submenu.

@@ -36,7 +36,7 @@ ColumnLayout {
                 : shell.aiService.targetLabel,
             draft: aiWork ? "" : payload, filter: aiWork ? trimmed.replace(/^!work\s*/i, "") : "",
             submit: !aiWork && !!payload,
-            model: shell.aiService.selectedModel, icon: "applications-science"
+            model: shell.aiService.selectedModel, icon: "brain"
         }];
         if (mode === "web") return [{
             kind: "web", name: payload ? "Search: " + payload : "Enter a web search",
