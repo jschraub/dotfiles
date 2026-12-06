@@ -19,14 +19,30 @@ class PacmanGateTests(unittest.TestCase):
         self.package = self.cache / "example-1-1-any.pkg.tar.zst"
         self.package.touch()
         self.arguments = self.directory / "arguments"
+        self.configuration = self.directory / "configuration"
+        self.system_configuration = self.directory / "system-pacman.conf"
+        self.system_configuration.write_text(
+            "[options]\nSigLevel = Required DatabaseOptional\n"
+            "[extra]\nServer = https://bad.example:443/extra/os/x86_64\n"
+            "CacheServer = https://bad.example/cache\n"
+            "Server = https://bad.example.other/extra/os/x86_64\n"
+            "[custom]\nServer = https://custom.example/repo\n"
+        )
         pacman = self.directory / "pacman"
-        pacman.write_text(f'#!/bin/bash\nprintf "%s\\0" "$@" > "{self.arguments}"\n')
+        pacman.write_text(
+            f'#!/bin/bash\nprintf "%s\\0" "$@" > "{self.arguments}"\n'
+            f'if [[ "$1" == --config ]]; then cat -- "$2" > "{self.configuration}"; fi\n'
+        )
         pacman.chmod(0o700)
+        pacman_conf = self.directory / "pacman-conf"
+        pacman_conf.write_text(f'#!/bin/bash\ncat -- "{self.system_configuration}"\n')
+        pacman_conf.chmod(0o700)
 
         # Exercise privileged validation as a normal user. Only redirect the
         # executable/cache and bypass the unprivileged query passthrough.
         source = SOURCE.read_text()
         source = source.replace("PACMAN=/usr/bin/pacman", f'PACMAN="{pacman}"')
+        source = source.replace("PACMAN_CONF=/usr/bin/pacman-conf", f'PACMAN_CONF="{pacman_conf}"')
         source = source.replace("PARU_CACHE=/home/jars/.cache/paru/clone", f'PARU_CACHE="{self.cache}"')
         source = source.replace("if ((EUID != 0)); then", "if false; then")
         self.gate = self.directory / "gate"
@@ -64,11 +80,37 @@ class PacmanGateTests(unittest.TestCase):
         self.assert_allowed("--sync", "--asdeps", "--needed", "--noconfirm", "example")
         self.assert_allowed("--upgrade", "--needed", "--noconfirm", "--ask=4", self.package)
 
+    def test_mirror_retry_forces_a_full_upgrade_using_other_configured_mirrors(self):
+        result = self.invoke("--upall-retry-mirrors", "--ask=4", "BAD.example")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        forwarded = self.arguments.read_bytes().decode().split("\0")[:-1]
+        self.assertEqual(forwarded[0], "--config")
+        self.assertFalse(pathlib.Path(forwarded[1]).exists())
+        self.assertEqual(forwarded[2:], ["--sync", "-y", "-y", "-u", "--noconfirm", "--ask=4"])
+        self.assertEqual(
+            self.configuration.read_text(),
+            "[options]\nSigLevel = Required DatabaseOptional\n"
+            "[extra]\nServer = https://bad.example.other/extra/os/x86_64\n"
+            "[custom]\nServer = https://custom.example/repo\n",
+        )
+        self.assertIn("CacheServer = https://bad.example/cache", self.system_configuration.read_text())
+
+    def test_mirror_retry_requires_a_matching_host_and_alternative_server(self):
+        for host in ("unknown.example", "custom.example"):
+            with self.subTest(host=host):
+                result = self.invoke("--upall-retry-mirrors", host)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertFalse(self.arguments.exists())
+
     def test_rejects_unsafe_operations_and_options(self):
         for arguments in (
             ("--remove", "--noconfirm", "example"),
             ("--sync", "--noconfirm", "example"),
             ("--sync", "-y", "-y", "-u", "--noconfirm"),
+            ("--upall-retry-mirrors",),
+            ("--upall-retry-mirrors", "https://bad.example"),
+            ("--upall-retry-mirrors", "bad.example", "--config", "/tmp/pacman.conf"),
+            ("--upall-retry-mirrors", "--ask=4", "--ask=4", "bad.example"),
             ("--upgrade", self.package),
             ("--upgrade", "--noconfirm"),
             ("--upgrade", "--noconfirm", "--overwrite=*", self.package),
