@@ -88,7 +88,7 @@ function script
             begin
                 printf "progress\r\033[2Kerror: failed retrieving file 'bpf-7.3.7-1-x86_64.pkg.tar.zst.sig' from cdnmirror.com : The requested URL returned error: 404\r\n"
                 echo "error: failed retrieving file 'other.pkg.tar.zst' from cdnmirror.com : The requested URL returned error: 404"
-                echo 'error: failed to commit transaction (failed to retrieve some files)'
+                printf '\033[1;31merror: \033[0mfailed to commit transaction (failed to retrieve some files)\r\n'
             end > "$log"
             return 1
         end

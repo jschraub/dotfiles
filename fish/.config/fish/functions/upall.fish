@@ -181,12 +181,13 @@ function __upall_repo_upgrade --description 'Upgrade repository packages and ret
 end
 
 function __upall_missing_package_mirrors --description 'Find hosts returning package or signature 404s in a failed download transaction'
-    grep -qF 'error: failed to commit transaction (failed to retrieve some files)' "$argv[1]"
+    # Pacman colors the error prefix and redraws progress with carriage returns.
+    set -l errors (env LC_ALL=C sed 's/\x1b\[[0-?]*[ -/]*[@-~]//g' "$argv[1]" | tr '\r' '\n' | grep '^error: ')
+    set -q errors[1]
+    and contains -- 'error: failed to commit transaction (failed to retrieve some files)' $errors
     or return 1
 
-    # Remove cursor controls and split progress redraws at carriage returns.
-    env LC_ALL=C sed 's/\x1b\[[0-?]*[ -/]*[@-~]//g' "$argv[1]" | tr '\r' '\n' |
-        string match -irg "^error: failed retrieving file '[^']+\.pkg\.tar(?:\.[a-z0-9]+)?(?:\.sig)?' from ([a-z0-9][a-z0-9.-]*)(?::[0-9]+)?\s+:\s+The requested URL returned error: 404\s*\$" |
+    string match -irg "^error: failed retrieving file '[^']+\.pkg\.tar(?:\.[a-z0-9]+)?(?:\.sig)?' from ([a-z0-9][a-z0-9.-]*)(?::[0-9]+)?\s+:\s+The requested URL returned error: 404\s*\$" -- $errors |
         sort -fu
 end
 
