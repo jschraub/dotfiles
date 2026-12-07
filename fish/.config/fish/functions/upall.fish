@@ -141,21 +141,54 @@ function __upall_desktop_update --description 'Run the routine updater from this
     "$root/update.sh" --non-interactive
 end
 
-function __upall_repo_upgrade --description 'Upgrade repository packages and retry known safe replacements'
+function __upall_repo_upgrade --description 'Upgrade repository packages and retry declared replacements or missing mirror files'
+    # Pacman diagnostics are parsed below, including on localized systems.
+    set -lx LC_ALL C
     __upall_run repo paru --pacman /usr/local/libexec/upall-pacman --repo -Syu --noconfirm --nouseask
     and return 0
 
-    set -l log $__upall_last_log
-    if __upall_only_replacement_conflicts "$log"
-        echo "Repository replacements blocked the upgrade. Retrying..."
-        rm -f "$log"
-        __upall_run repo-retry paru --pacman /usr/local/libexec/upall-pacman --repo -Syu --noconfirm --ask=4
+    set -l mirrors
+    set -l replacement_option
+    while set -q __upall_last_log[1]
+        set -l log $__upall_last_log
+        if not set -q replacement_option[1]; and __upall_only_replacement_conflicts "$log"
+            set replacement_option --ask=4
+            echo "Repository replacements blocked the upgrade. Retrying..."
+        else if not set -q mirrors[1]
+            set mirrors (__upall_missing_package_mirrors "$log")
+            set -q mirrors[1]; or break
+            echo "Repository files returned HTTP 404 from $mirrors. Retrying with other configured mirrors..."
+        else
+            break
+        end
+
+        echo "Previous repository attempt: $log"
+        if set -q mirrors[1]
+            __upall_run repo-mirror-retry sudo -n /usr/local/libexec/upall-pacman --upall-retry-mirrors $replacement_option $mirrors
+        else
+            __upall_run repo-retry paru --pacman /usr/local/libexec/upall-pacman --repo -Syu --noconfirm $replacement_option
+        end
         and return 0
-        set log $__upall_last_log
     end
 
-    __upall_report_failure repository "$log"
+    if set -q mirrors[1]; and set -q __upall_last_log[1]
+        if grep -qF 'upall-pacman: refused an unsupported pacman invocation' "$__upall_last_log"
+            echo "upall: mirror recovery requires an updated helper; rerun 'bash ~/dotfiles/install-upall-nopasswd.sh'." >&2
+        end
+    end
+    __upall_report_failure repository "$__upall_last_log"
     return 1
+end
+
+function __upall_missing_package_mirrors --description 'Find hosts returning package or signature 404s in a failed download transaction'
+    # Pacman colors the error prefix and redraws progress with carriage returns.
+    set -l errors (env LC_ALL=C sed 's/\x1b\[[0-?]*[ -/]*[@-~]//g' "$argv[1]" | tr '\r' '\n' | grep '^error: ')
+    set -q errors[1]
+    and contains -- 'error: failed to commit transaction (failed to retrieve some files)' $errors
+    or return 1
+
+    string match -irg "^error: failed retrieving file '[^']+\.pkg\.tar(?:\.[a-z0-9]+)?(?:\.sig)?' from ([a-z0-9][a-z0-9.-]*)(?::[0-9]+)?\s+:\s+The requested URL returned error: 404\s*\$" -- $errors |
+        sort -fu
 end
 
 function __upall_aur_upgrade --description 'Upgrade AUR packages individually so one failure does not block the rest'

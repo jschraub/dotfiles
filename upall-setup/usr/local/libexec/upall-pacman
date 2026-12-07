@@ -5,6 +5,7 @@
 set -euo pipefail
 
 PACMAN=/usr/bin/pacman
+PACMAN_CONF=/usr/bin/pacman-conf
 PARU_CACHE=/home/jars/.cache/paru/clone
 
 deny() {
@@ -76,6 +77,64 @@ authorize_upgrade() {
     ((noconfirm == 1 && ${#packages[@]} > 0)) || deny
 }
 
+retry_without_mirrors() {
+    local -a replacement_option=()
+    if [[ "${1:-}" == --ask=4 ]]; then
+        replacement_option=("$1")
+        shift
+    fi
+    (($# > 0)) || deny
+    local host
+    for host in "$@"; do
+        [[ "$host" =~ ^[a-zA-Z0-9][a-zA-Z0-9.-]*$ ]] || deny
+    done
+
+    # Resolve includes from the system configuration. The caller can only
+    # remove matching mirrors; it cannot supply URLs or pacman options.
+    local configuration
+    configuration="$(mktemp /tmp/upall-pacman.XXXXXXXX)"
+    trap "rm -f -- '$configuration'" EXIT
+    if ! "$PACMAN_CONF" --config /etc/pacman.conf | awk -v hosts="$*" '
+        BEGIN {
+            count = split(tolower(hosts), names, " ")
+            for (i = 1; i <= count; i++) excluded[names[i]] = 1
+        }
+        function check_repository() {
+            if (removed && !servers) {
+                print "upall-pacman: no alternate server configured for " repository > "/dev/stderr"
+                unavailable = 1
+            }
+            removed = servers = 0
+        }
+        /^\[/ {
+            check_repository()
+            repository = $0
+        }
+        /^(CacheServer|Server) = / {
+            host = $3
+            if (sub(/^[[:alpha:]][[:alnum:]+.-]*:\/\/([^\/]*@)?/, "", host)) {
+                sub(/[\/:].*$/, "", host)
+                if (tolower(host) in excluded) {
+                    removed = matched = 1
+                    next
+                }
+            }
+            if ($1 == "Server") servers++
+        }
+        { print }
+        END {
+            check_repository()
+            if (!matched) print "upall-pacman: failed mirror not found in pacman configuration" > "/dev/stderr"
+            if (!matched || unavailable) exit 1
+        }
+    ' >"$configuration"; then
+        return 1
+    fi
+
+    # Refresh even when the other mirror has older database timestamps.
+    "$PACMAN" --config "$configuration" --sync -y -y -u --noconfirm "${replacement_option[@]}"
+}
+
 # Paru also uses its configured pacman executable for unprivileged queries.
 # Preserve normal pacman behavior for those calls; only sudo reaches validation.
 if ((EUID != 0)); then
@@ -90,6 +149,7 @@ fi
 
 command=("$@")
 case "${command[0]:-}" in
+    --upall-retry-mirrors) retry_without_mirrors "${command[@]:1}"; exit ;;
     --sync) authorize_sync "${command[@]:1}" ;;
     --upgrade) authorize_upgrade "${command[@]:1}" ;;
     *) deny ;;

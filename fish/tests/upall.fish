@@ -54,12 +54,26 @@ function script
     set -l command $argv[4..-1]
     set -ga test_commands (string join ' ' -- $command)
 
+    if contains -- --upall-retry-mirrors $command
+        if test "$test_case" = repo-mirror-exhausted
+            printf '%s\n' "error: failed retrieving file 'bpf.pkg.tar.zst' from other.example : The requested URL returned error: 404" \
+                'error: failed to commit transaction (failed to retrieve some files)' > "$log"
+            return 1
+        end
+        if test "$test_case" = repo-mirror-then-replacement; and not contains -- --ask=4 $command
+            echo ':: new-1.0-1 and old are in conflict. Remove old? [y/N]' > "$log"
+            return 1
+        end
+        echo 'repository mirror recovery succeeded' > "$log"
+        return 0
+    end
+
     if contains -- --repo $command
         if test "$test_case" = repo-failure
             echo 'error: repository unavailable' > "$log"
             return 9
         end
-        if contains -- "$test_case" repo-replacement repo-retry-failure; and not contains -- --ask=4 $command
+        if contains -- "$test_case" repo-replacement repo-retry-failure repo-replacement-then-mirror; and not contains -- --ask=4 $command
             begin
                 echo ':: new-1.0-1 and old are in conflict. Remove old? [y/N]'
                 echo 'error: unresolvable package conflicts detected'
@@ -69,6 +83,14 @@ function script
         if test "$test_case" = repo-retry-failure
             echo 'error: retry download failed' > "$log"
             return 8
+        end
+        if contains -- "$test_case" repo-mirror repo-mirror-exhausted repo-mirror-then-replacement repo-replacement-then-mirror
+            begin
+                printf "progress\r\033[2Kerror: failed retrieving file 'bpf-7.3.7-1-x86_64.pkg.tar.zst.sig' from cdnmirror.com : The requested URL returned error: 404\r\n"
+                echo "error: failed retrieving file 'other.pkg.tar.zst' from cdnmirror.com : The requested URL returned error: 404"
+                printf '\033[1;31merror: \033[0mfailed to commit transaction (failed to retrieve some files)\r\n'
+            end > "$log"
+            return 1
         end
         echo 'repository transaction success fixture' > "$log"
         echo 'noisy repository progress fixture'
@@ -105,6 +127,15 @@ function arch-update
     set -g test_arch_update_called 1
 end
 
+function type
+    # The optional updater should only exist in the fixtures that define it.
+    if test (count $argv) -eq 2; and test "$argv[1]" = -q; and test "$argv[2]" = arch-update
+        functions -q arch-update
+    else
+        builtin type $argv
+    end
+end
+
 set -g test_case deferred-package
 set -g test_pending good broken
 set -e test_commands
@@ -126,6 +157,31 @@ set -e test_commands
 upall
 assert 'contains -- "paru --pacman /usr/local/libexec/upall-pacman --repo -Syu --noconfirm --ask=4" $test_commands' 'declared repository replacement should retry automatically'
 assert 'contains -- "paru --pacman /usr/local/libexec/upall-pacman --aur -S --needed --noconfirm --useask --skipreview replacement" $test_commands' 'declared AUR replacement should retry automatically'
+
+set -g test_pending good
+for scenario in repo-mirror repo-mirror-then-replacement repo-replacement-then-mirror
+    set -g test_case $scenario
+    set -e test_commands
+    upall >"$test_state/$scenario.log" 2>&1
+    set -g mirror_status $status
+    assert 'test $mirror_status -eq 0' 'mirror recovery should allow the full run to succeed'
+    assert 'grep -q "OK    AUR" "$test_state/$test_case.log"' 'AUR should proceed after mirror recovery'
+    assert 'grep -q "repository mirror recovery succeeded" "$__upall_run_dir/repository.log"' 'the recovery transcript should be retained'
+    if test "$scenario" = repo-mirror
+        assert 'contains -- "sudo -n /usr/local/libexec/upall-pacman --upall-retry-mirrors cdnmirror.com" $test_commands' 'the 404 host should be passed once'
+    else
+        assert 'contains -- "sudo -n /usr/local/libexec/upall-pacman --upall-retry-mirrors --ask=4 cdnmirror.com" $test_commands' 'the mirror retry should preserve a verified replacement decision'
+    end
+end
+
+set -g test_case repo-mirror-exhausted
+set -e test_commands
+upall >"$test_state/$test_case.log" 2>&1
+set -g mirror_status $status
+assert 'test $mirror_status -eq 1' 'a second mirror failure should still fail the run'
+assert 'test (count $test_commands) -eq 2' 'consecutive mirror failures should not retry indefinitely'
+assert 'grep -q "other.example" "$test_state/$test_case.log"' 'a failed recovery should surface the last mirror error'
+assert 'grep -q "SKIP  AUR" "$test_state/$test_case.log"' 'AUR should be skipped when mirror recovery fails'
 
 set -g test_case optional-refresh
 set -g test_pending good
