@@ -4,6 +4,7 @@ theme = Atelier Amber
 font-family = CaskaydiaCove Nerd Font
 font-style = Light
 font-size = 10
+minimum-contrast = 3
 background-opacity = 0.85
 gtk-titlebar = false
 # Native tabs/toasts are GTK widgets, separate from the terminal ANSI theme.
