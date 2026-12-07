@@ -218,13 +218,42 @@ class Audit:
         except (OSError, ET.ParseError):
             self.report('DRIFT', 'Thunar custom actions', 'missing or invalid XML')
 
+    def atelier_dir(self):
+        return Path(os.environ.get('ATELIER_DIR') or self.home / 'code/atelier')
+
+    def quickshell(self):
+        self.stow('hyprland-common')
+        atelier = self.atelier_dir()
+        checker = atelier / 'install.sh'
+        if not checker.is_file():
+            self.report('DRIFT', 'Atelier standalone checkout',
+                        f'missing {atelier}; run ./setup.sh quickshell or ./install-atelier.sh')
+        else:
+            env = dict(os.environ, HOME=str(self.home), XDG_CONFIG_HOME=str(self.home / '.config'))
+            result = subprocess.run([str(checker), '--check'], capture_output=True, text=True, env=env)
+            self.report('OK' if result.returncode == 0 else 'DRIFT', 'Atelier standalone links',
+                        '' if result.returncode == 0 else 'run ./install-atelier.sh to sync or migrate links')
+        cfg = self.home / '.config/atelier/config.json'
+        try:
+            data = json.loads(cfg.read_text())
+            providers = data.get('providers', {}) if isinstance(data, dict) else {}
+            expected_updates = str((self.root / 'scripts/atelier_update_provider.py').resolve())
+            expected_health = str((self.root / 'scripts/atelier_health_provider.py').resolve())
+            ok = (data.get('version') == 1
+                  and providers.get('updates') == expected_updates
+                  and providers.get('health') == expected_health)
+            self.report('OK' if ok else 'DRIFT', str(cfg), '' if ok else 'run ./install-atelier.sh to update provider paths')
+        except (OSError, ValueError):
+            self.report('DRIFT', str(cfg), 'missing or invalid Atelier config; run ./install-atelier.sh')
+
     def ai(self):
-        self.stow('quickshell')
+        atelier = self.atelier_dir()
+        ai_source = atelier / 'ai' if (atelier / 'ai/package.json').is_file() else self.root / 'atelier-ai'
         data = Path(os.environ.get('XDG_DATA_HOME') or self.home / '.local/share')
         runtime = data / 'atelier/ai-runtime'
         for name in ('package.json', 'package-lock.json', 'client.mjs'):
-            self.file(self.root / 'atelier-ai' / name, runtime / name)
-        expected = json.loads((self.root / 'atelier-ai/package.json').read_text())['dependencies']['@opencode/client']
+            self.file(ai_source / name, runtime / name)
+        expected = json.loads((ai_source / 'package.json').read_text())['dependencies']['@opencode/client']
         try:
             installed = json.loads((runtime / 'node_modules/@opencode/client/package.json').read_text())['version']
         except (OSError, ValueError, KeyError):
@@ -279,6 +308,8 @@ class Audit:
                     self.report('OK' if re.search(pattern, path.read_text()) else 'DRIFT', f'{path}: Atelier hook')
                 except OSError:
                     self.report('DRIFT', str(path), 'missing or unreadable appearance hook')
+        self.file(self.root / 'atelier-theme/.config/atelier/theme.json',
+                  self.home / '.config/atelier/theme.json', linked=True)
         for package, relative in [
             ('ghostty', '.config/ghostty/themes/Atelier Amber'),
             ('ghostty', '.config/ghostty/atelier.css'),
@@ -437,7 +468,7 @@ class Audit:
             else:
                 self.report('UNKNOWN', 'Hyprland profile', 'use --machine mini-mecha or --machine oki-mecha')
         elif item == 'quickshell':
-            self.stow('hyprland-common')
+            self.quickshell()
         elif item == 'greetd' and Path('/etc/atelier/access/greeter-selected').is_file():
             self.access()
         elif item in ['tty', 'greetd', 'upall', 'thunar', 'ai', 'theme', 'zed', 'access', 'casting', 'keyring']:

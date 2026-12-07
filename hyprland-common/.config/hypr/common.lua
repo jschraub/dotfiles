@@ -5,18 +5,30 @@
 -- this and colors.lua resolve regardless of which stow package provides them.
 
 local colors = require("colors")
-local loaded, displays = pcall(require, "display_controls")
-if not loaded then
-    -- A git pull updates already-linked files before stow links newly added
-    -- modules. Keep the session's normal rules usable during that gap.
-    -- Only a missing adapter is optional; syntax/runtime errors must stay visible.
-    if not tostring(displays):match("^module 'display_controls' not found:") then
-        error(displays, 0)
+local function load_display_controls()
+    local xdg_data = os.getenv("XDG_DATA_HOME")
+    local base = (xdg_data and xdg_data ~= "") and xdg_data or ((os.getenv("HOME") or "") .. "/.local/share")
+    local atelier_path = base .. "/atelier/hypr/display_controls.lua"
+    local handle = io.open(atelier_path, "r")
+    if handle then
+        handle:close()
+        return dofile(atelier_path)
     end
-    displays = { configure = function(rule) hl.monitor(rule) end }
+    local loaded, displays = pcall(require, "display_controls")
+    if not loaded then
+        -- A git pull updates already-linked files before install links newly added
+        -- modules. Keep the session's normal rules usable during that gap.
+        -- Only a missing adapter is optional; syntax/runtime errors must stay visible.
+        if not tostring(displays):match("^module 'display_controls' not found:") then
+            error(displays, 0)
+        end
+        return { configure = function(rule) hl.monitor(rule) end }
+    end
+    return displays
 end
+local displays = load_display_controls()
 -- The fallback deliberately has no version/apply capability. The display panel
--- stays read-only until hyprland-common is restowed and this config is reloaded.
+-- stays read-only until Atelier's display_controls.lua is installed and reloaded.
 atelier_display_controls = displays
 
 

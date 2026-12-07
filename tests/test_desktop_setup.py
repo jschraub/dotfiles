@@ -87,7 +87,7 @@ class DesktopSetupTest(unittest.TestCase):
             return original(argv, **kwargs)
         self.manager.run = run
         self.assertEqual(self.manager.validate_checkout()[0], 'mini-mecha')
-        for name in ('quickshell/.config/quickshell/atelier/local.qml',
+        for name in ('hyprland-common/.config/hypr/local.lua',
                      'keyring/.local/lib/atelier-keyring/private.keyring'):
             files = name + '\0'
             with self.subTest(name=name), self.assertRaisesRegex(setup.SetupError, 'Untracked files'):

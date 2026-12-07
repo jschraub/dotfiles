@@ -60,13 +60,23 @@ class DesktopUpdateTest(unittest.TestCase):
         self.system = self.base / 'system'
         self.root.mkdir()
         self.home.mkdir()
+        self.atelier = self.home / 'code/atelier'
         self.env = patch.dict(os.environ, HOME=str(self.home), XDG_CONFIG_HOME=str(self.home / '.config'),
                               XDG_STATE_HOME=str(self.home / '.local/state'), HYPR_MACHINE='mini-mecha',
+                              ATELIER_DIR=str(self.atelier),
                               WAYLAND_DISPLAY='fixture', HYPRLAND_INSTANCE_SIGNATURE='fixture')
         self.env.start()
         self.addCleanup(self.env.stop)
         shutil.copyfile(ROOT / 'setup.sh', self.root / 'setup.sh')
         for item, anchors in update.ANCHORS.items():
+            if item == 'quickshell':
+                source = self.atelier / 'shell/.config/quickshell/atelier/shell.qml'
+                source.parent.mkdir(parents=True, exist_ok=True)
+                source.write_text('quickshell\n')
+                target = self.home / '.config/quickshell/atelier/shell.qml'
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.symlink_to(os.path.relpath(source, target.parent))
+                continue
             anchor = anchors[0].format(machine='mini-mecha')
             # Directory anchors include one representative tracked file.
             if item in ('backgrounds', 'avatars', 'opencode'):
@@ -393,8 +403,8 @@ class DesktopUpdateTest(unittest.TestCase):
 
     def test_selects_only_changed_installed_modules_and_tracks_manual_changes(self):
         self.seed_state()
-        shell = self.root / 'quickshell/.config/quickshell/atelier/shell.qml'
-        shell.write_text('changed\n')
+        installer = self.root / 'install-atelier.sh'
+        installer.write_text('#!/bin/sh\necho changed\n')
         plugins = self.root / 'fish/.config/fish/fish_plugins'
         plugins.write_text('new-plugin\n')
         self.commit('desktop change')
@@ -455,11 +465,11 @@ class DesktopUpdateTest(unittest.TestCase):
         if not shutil.which('stow'):
             self.skipTest('GNU Stow unavailable')
         self.seed_state()
-        path = self.root / 'quickshell/.config/quickshell/atelier/shell.qml'
-        path.write_text('changed-shell-fixture\n')
-        self.commit('changed shell')
+        path = self.root / 'ghostty/.config/ghostty/config'
+        path.write_text('changed-ghostty-fixture\n')
+        self.commit('changed ghostty')
         self.git('push', 'origin', 'main')
-        cache = path.parent / '__pycache__/backend.cpython-314.pyc'
+        cache = path.parent / '__pycache__/helper.cpython-314.pyc'
         cache.parent.mkdir()
         cache.write_bytes(b'generated-fixture')
         self.assertEqual(self.invoke('--non-interactive'), 0)
@@ -472,7 +482,7 @@ class DesktopUpdateTest(unittest.TestCase):
         for command in stow:
             real.run(command, capture=True)
         self.assertEqual(cache.read_bytes(), b'generated-fixture')
-        target = self.home / '.config/quickshell/atelier/__pycache__'
+        target = self.home / '.config/ghostty/__pycache__'
         self.assertFalse(target.exists())
         self.assertIn(update.STOW_IGNORE, (ROOT / 'setup.sh').read_text())
 
@@ -513,7 +523,7 @@ class DesktopUpdateTest(unittest.TestCase):
     def test_failures_do_not_advance_last_success(self):
         path = self.seed_state()
         before = path.read_bytes()
-        source = self.root / 'quickshell/.config/quickshell/atelier/shell.qml'
+        source = self.root / 'ghostty/.config/ghostty/config'
         source.write_text('update\n')
         self.commit('update')
         plan = self.plan()

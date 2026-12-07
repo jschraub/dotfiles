@@ -41,18 +41,19 @@ ANCHORS = {
     'avatars': ('avatars/.config/avatars',),
     'zed': ('zed/.config/zed/themes/atelier-amber.json',),
     'opencode': ('opencode/.config/opencode',),
-    'theme': ('desktop-theme/.themes/Atelier/gtk-3.0/gtk.css', 'gtk-4.0/.config/gtk-4.0/gtk.css'),
+    'theme': ('desktop-theme/.themes/Atelier/gtk-3.0/gtk.css', 'gtk-4.0/.config/gtk-4.0/gtk.css', 'atelier-theme/.config/atelier/theme.json'),
     'casting': ('casting/.config/dotfiles/casting',),
     'keyring': ('keyring/.local/bin/desktop-keyring',),
 }
 SCRIPTS = {
     'hyprland': ('scripts/install_cursor.py',),
-    'theme': ('theme/', 'scripts/apply_theme.py', 'scripts/render_theme.py', 'scripts/install_cursor.py', 'setup-theme.sh'),
+    'quickshell': ('install-atelier.sh', 'scripts/write_atelier_config.py', 'scripts/atelier_update_provider.py', 'scripts/atelier_health_provider.py'),
+    'theme': ('theme/', 'atelier-theme/', 'scripts/apply_theme.py', 'scripts/render_theme.py', 'scripts/install_cursor.py', 'setup-theme.sh'),
     'zed': ('scripts/setup_zed.py', 'setup-zed.sh', 'scripts/apply_theme.py'),
     'keyring': ('scripts/setup-oo7.sh',),
 }
 MANUAL = ('setup-thunar.sh', 'scripts/configure_thunar.py', 'thunar/', 'scripts/setup_atelier_ai.py', 'atelier-ai/', 'setup-tty.sh', 'setup-cloudflare-skills.sh',
-          'setup-mattpocock-skills.sh', 'install-', 'pam-setup/', 'upall-setup/',
+          'setup-mattpocock-skills.sh', 'install-greetd-regreet.sh', 'install-matrix.sh', 'install-pam-hyprlock.sh', 'install-upall-nopasswd.sh', 'pam-setup/', 'upall-setup/',
           'matrix-setup/', 'scripts/setup-atelier-access.sh', 'scripts/cleanup-atelier.sh')
 SETUP_ACTIONS = {
     'setup-ai': dict(title='Set up AI runtime', prefixes=('atelier-ai/', 'scripts/setup_atelier_ai.py'),
@@ -91,6 +92,36 @@ class Updater:
     def git(self, *args):
         return self.run(['git', *args], capture=True).stdout.strip()
 
+    @property
+    def atelier_dir(self):
+        return Path(os.environ.get('ATELIER_DIR') or self.home / 'code/atelier')
+
+    def _symlink_targets_prefix(self, link_path, prefix):
+        if not link_path.is_symlink():
+            return False
+        raw = os.readlink(link_path)
+        target = Path(os.path.normpath(str(link_path.parent / raw)))
+        root_norm = Path(os.path.normpath(str(prefix)))
+        return target == root_norm or root_norm in target.parents
+
+    def is_legacy_atelier(self):
+        old_prefix = self.root / 'quickshell'
+        shell_dir = self.home / '.config/quickshell/atelier'
+        shell_qml = shell_dir / 'shell.qml'
+        if self._symlink_targets_prefix(shell_dir, old_prefix) or self._symlink_targets_prefix(shell_qml, old_prefix):
+            return True
+        if shell_qml.exists() and shell_qml.resolve().is_relative_to(old_prefix.resolve()):
+            return True
+        return False
+
+    def is_standalone_atelier(self):
+        atelier = self.atelier_dir
+        expected = atelier / 'shell/.config/quickshell/atelier/shell.qml'
+        target = self.home / '.config/quickshell/atelier/shell.qml'
+        if not expected.is_file() or not target.exists():
+            return False
+        return target.resolve() == expected.resolve()
+
     def preflight(self, requested=None):
         if self.git('rev-parse', '--show-toplevel') != str(self.root):
             raise UpdateError('Run from the primary dotfiles checkout, not a nested repository.')
@@ -122,12 +153,16 @@ class Updater:
         entries = registry(self.root)
         items = []
         for item, anchors in ANCHORS.items():
+            if item == 'quickshell':
+                if self.is_standalone_atelier() or self.is_legacy_atelier():
+                    items.append(item)
+                continue
             for anchor in anchors:
                 relative = Path(anchor.format(machine=machine))
                 source = self.root / relative
                 target = self.home / Path(*relative.parts[1:])
                 # An application directory may be a real Stow merge directory.
-                owned = target.resolve() == source.resolve()
+                owned = source.exists() and target.resolve() == source.resolve()
                 if source.is_dir() and target.is_dir() and not owned:
                     owned = any((target / file.relative_to(source)).resolve() == file.resolve()
                                 for file in source.rglob('*') if file.is_file())
@@ -305,16 +340,20 @@ class Updater:
         changes = self.git('diff', '--name-only', '-z', baseline, revision).split('\0') if baseline else []
         changes = [path for path in changes if path]
         selected = []
+        atelier_migrate = self.is_legacy_atelier()
         for item in items:
             prefixes = tuple(package + '/' for package in self.stow_packages([item], entries, machine)) + SCRIPTS.get(item, ())
-            if item not in previous_items or 'setup.sh' in changes or any(path.startswith(prefixes) for path in changes):
+            if (item not in previous_items or 'setup.sh' in changes
+                    or (item == 'quickshell' and atelier_migrate)
+                    or any(path.startswith(prefixes) for path in changes)):
                 selected.append(item)
         staged, access = self.access_status(baseline)
         missing = self.missing_packages(items, entries)
         manual = [path for path in changes if path.startswith(MANUAL) or path.endswith('/fish_plugins')]
         return dict(machine=machine, revision=revision, baseline=baseline, changes=changes,
                     items=items, selected=selected, stow=self.stow_packages(selected, entries, machine),
-                    missing=missing, staged=staged, access=access, manual=manual)
+                    missing=missing, staged=staged, access=access, manual=manual,
+                    atelier_migrate=atelier_migrate)
 
     def show(self, plan):
         print(f"\nMachine: {plan['machine']}\nCheckout: {self.root}")
@@ -483,6 +522,8 @@ class Updater:
         if plan['stow']:
             self.run(['stow', '--restow', '--no-folding', '--ignore=' + STOW_IGNORE,
                       '--dir', self.root, '--target', self.home, *plan['stow']])
+        if 'quickshell' in plan['selected']:
+            self.run(['bash', str(self.root / 'install-atelier.sh'), '--machine', plan['machine'], 'shell'])
         if 'theme' in plan['selected']:
             self.run([sys.executable, '-B', 'scripts/apply_theme.py'])
         elif 'hyprland' in plan['selected']:

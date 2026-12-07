@@ -49,13 +49,13 @@ HANDLER[hyprland]=handle_hyprland
 
 LABEL[quickshell]="Atelier desktop: bar, launcher, shortcuts, panels, network and notifications"
 PKGS[quickshell]="quickshell>=0.3.2 inter-font ttf-cascadia-code-nerd python python-gobject ghostty xdg-terminal-exec networkmanager bluez bluez-utils blueman pavucontrol gnome-network-displays wireplumber jq libnotify brightnessctl playerctl polkit wl-clipboard"
-STOW[quickshell]="quickshell"
+STOW[quickshell]=""
 HANDLER[quickshell]=handle_quickshell
 
 LABEL[access]="Atelier login and lock screens (stage first; explicit tested activation)"
 OPTIONAL[access]=1
 PKGS[access]="quickshell>=0.3.2 greetd hyprland python python-gobject gcc pam inter-font ttf-cascadia-code-nerd"
-STOW[access]="hyprland-common quickshell"
+STOW[access]="hyprland-common"
 HANDLER[access]=handle_access
 
 LABEL[keyring]="oo7 Secret Service + machine-local TPM unlock (explicit migration)"
@@ -101,7 +101,7 @@ HANDLER[zed]=handle_zed
 
 LABEL[theme]="Atelier Amber desktop-wide appearance (backed-up user settings, no greeter/sudo)"
 PKGS[theme]="python inter-font breeze-icons"
-STOW[theme]="desktop-theme gtk-4.0"
+STOW[theme]="desktop-theme gtk-4.0 atelier-theme"
 HANDLER[theme]=handle_theme
 
 LABEL[casting]="Optional AirPlay, Miracast and Chromecast screen sharing (no TV app)"
@@ -314,12 +314,9 @@ handle_opencode() {
 }
 handle_ai() {
     pkg_install ${PKGS[ai]} || return
-    safe_stow quickshell || return
-    if [[ "$DRY_RUN" == 1 ]]; then
-        info "[dry-run] would install the pinned Atelier AI client runtime"
-    else
-        python3 -B "$SCRIPT_DIR/scripts/setup_atelier_ai.py"
-    fi
+    local -a args=()
+    [[ $DRY_RUN -eq 1 ]] && args+=(--dry-run)
+    "$SCRIPT_DIR/install-atelier.sh" "${args[@]}" ai
 }
 handle_cloudflare_skills() { delegate setup-cloudflare-skills.sh; }
 handle_mattpocock_skills()  { delegate setup-mattpocock-skills.sh; }
@@ -331,7 +328,10 @@ handle_quickshell() {
         return 1
     fi
     safe_stow hyprland-common || return
-    safe_stow quickshell || return
+    local -a args=()
+    [[ $DRY_RUN -eq 1 ]] && args+=(--dry-run)
+    [[ -n "${HYPR_MACHINE:-}" ]] && args+=(--machine "$HYPR_MACHINE")
+    "$SCRIPT_DIR/install-atelier.sh" "${args[@]}" shell || return
     info "Preview: desktop-shell preview"
     info "Activate when ready: desktop-shell activate"
     info "Atelier is the sole desktop UI; retired applications are not installed."
@@ -340,11 +340,21 @@ handle_greetd() {
     # Once explicitly migrated, a later setup/all must not restore ReGreet.
     if [[ -f /etc/atelier/access/greeter-selected ]]; then
         pkg_install ${PKGS[access]} || return
+        local atelier_dir="${ATELIER_DIR:-$HOME/code/atelier}"
+        local config_home="${XDG_CONFIG_HOME:-$HOME/.config}"
         if [[ "$DRY_RUN" == 1 ]]; then
-            info "[dry-run] would update the selected Atelier greeter (no session restart)"
+            info "[dry-run] would update the selected Atelier greeter from $atelier_dir (no session restart)"
         else
-            sudo python3 -B "$SCRIPT_DIR/scripts/install_access.py" --account "$(id -un)" || return
-            sudo python3 -B "$SCRIPT_DIR/scripts/install_access.py" --activate-greeter
+            "$SCRIPT_DIR/install-atelier.sh" --ensure-checkout || return
+            local -a stage_args=(
+                --account "$(id -un)"
+                --greeter-hyprland "$SCRIPT_DIR/greetd-setup/etc/greetd/hyprland.lua"
+                --background "$SCRIPT_DIR/backgrounds/.config/backgrounds/tolkien/balrog.jpg"
+                --avatar "$SCRIPT_DIR/greetd-setup/greeter-avatar.png"
+            )
+            [[ -f "$config_home/atelier/theme.json" ]] && stage_args+=(--theme "$config_home/atelier/theme.json")
+            sudo python3 -B "$atelier_dir/access/install_access.py" "${stage_args[@]}" || return
+            sudo python3 -B "$atelier_dir/access/install_access.py" --activate-greeter
         fi
     else
         delegate install-greetd-regreet.sh
@@ -353,8 +363,10 @@ handle_greetd() {
 handle_access() {
     pkg_install ${PKGS[access]} || return
     safe_stow hyprland-common || return
-    safe_stow quickshell || return
-    info "Preview, install and test before selecting the replacement: ./scripts/setup-atelier-access.sh"
+    local -a args=()
+    [[ $DRY_RUN -eq 1 ]] && args+=(--dry-run)
+    "$SCRIPT_DIR/install-atelier.sh" "${args[@]}" shell || return
+    info "Preview, install and test before selecting the replacement: ./install-atelier.sh access"
 }
 handle_keyring() {
     pkg_install ${PKGS[keyring]} || return

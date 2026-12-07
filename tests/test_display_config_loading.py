@@ -59,6 +59,10 @@ class DisplayConfigLoadingTest(unittest.TestCase):
                 (config / name).symlink_to(COMMON / name)
             if adapter == 'installed':
                 (config / 'display_controls.lua').symlink_to(COMMON / 'display_controls.lua')
+            elif adapter == 'atelier':
+                atelier_hypr = home / '.local/share/atelier/hypr'
+                atelier_hypr.mkdir(parents=True)
+                (atelier_hypr / 'display_controls.lua').symlink_to(COMMON / 'display_controls.lua')
             elif adapter == 'broken':
                 (config / 'display_controls.lua').write_text('error("BROKEN_DISPLAY_ADAPTER")\n')
             elif adapter == 'broken-link':
@@ -66,7 +70,7 @@ class DisplayConfigLoadingTest(unittest.TestCase):
             source = ROOT / f'hyprland-{machine}/.config/hypr/hyprland.lua'
             script = ('CONFIG = ' + json.dumps(str(source)) + '\n'
                       + 'LAPTOP = ' + str(machine == 'mini-mecha').lower() + '\n'
-                      + 'ADAPTER = ' + str(adapter == 'installed').lower() + '\n' + HARNESS)
+                      + 'ADAPTER = ' + str(adapter in ('installed', 'atelier')).lower() + '\n' + HARNESS)
             return subprocess.run(['lua', '-'], input=script, text=True, capture_output=True,
                                   env=dict(os.environ, HOME=str(home)), timeout=5)
 
@@ -79,9 +83,10 @@ class DisplayConfigLoadingTest(unittest.TestCase):
 
     def test_restowed_adapter_enables_controls_without_changing_machine_defaults(self):
         for machine in ('mini-mecha', 'oki-mecha'):
-            with self.subTest(machine=machine):
-                result = self.load(machine, 'installed')
-                self.assertEqual(result.returncode, 0, result.stderr)
+            for adapter in ('installed', 'atelier'):
+                with self.subTest(machine=machine, adapter=adapter):
+                    result = self.load(machine, adapter)
+                    self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_real_adapter_errors_are_not_hidden_as_missing_optional_capabilities(self):
         result = self.load('mini-mecha', 'broken')

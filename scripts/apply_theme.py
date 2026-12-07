@@ -159,7 +159,9 @@ def configure_zed(home, root=ROOT, config=None):
 def apply(home, root=ROOT, config=None):
     config = config or home / '.config'
     # Explicit package roots: theme source/templates are never linked into HOME.
-    for package in ['desktop-theme', 'gtk-4.0']:
+    for package in ['desktop-theme', 'gtk-4.0', 'atelier-theme']:
+        if not (root / package).is_dir():
+            continue
         for source in sorted((root / package).rglob('*')):
             if source.is_file():
                 relative = source.relative_to(root / package)
