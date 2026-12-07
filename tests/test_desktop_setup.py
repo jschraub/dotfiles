@@ -213,10 +213,11 @@ class DesktopSetupTest(unittest.TestCase):
         helper = Mock()
         helper.state_path.return_value = self.home / '.local/state/setup-fixture.json'
         helper.access_status.side_effect = lambda baseline: (True, ['/etc/atelier/access/Theme.qml'] if self.states['access'] == 'DRIFT' else [])
+        helper.access_install_command.return_value = ['sudo', 'python3', '-B', '/fixture/atelier/access/install_access.py', '--account', 'fixture']
         original = self.manager.run
         def run(argv, **kwargs):
             result = original(argv, **kwargs)
-            if 'scripts/install_access.py' in ' '.join(map(str, argv)):
+            if 'access/install_access.py' in ' '.join(map(str, argv)):
                 self.states['access'] = 'OK'
             return result
         self.manager.run = run
@@ -226,7 +227,7 @@ class DesktopSetupTest(unittest.TestCase):
             report = self.manager.apply(confirm=lambda message: True)
         self.assertFalse(any(f['component'] == 'access' and f['state'] == 'DRIFT' for f in report['findings']))
         commands = ' '.join(' '.join(argv) for argv in self.commands)
-        self.assertIn('scripts/install_access.py', commands)
+        self.assertIn('access/install_access.py', commands)
         for forbidden in ('--activate-greeter', 'systemctl', 'setup-oo7', 'enroll'):
             self.assertNotIn(forbidden, commands)
 

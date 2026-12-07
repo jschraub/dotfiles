@@ -364,8 +364,7 @@ class SetupManager:
                     raise SetupError(str(error)) from None
                 if set(current) != set(report['native_refresh']):
                     raise SetupError('Authentication bundle changed after review. Review a new plan.')
-                result = self.run(['sudo', sys.executable, '-B', str(self.root / 'scripts/install_access.py'),
-                                   '--account', pwd.getpwuid(os.getuid()).pw_name])
+                result = self.run(updater.access_install_command())
                 if result.returncode:
                     raise SetupError('Authentication bundle refresh did not complete. No migration or restart was attempted.')
             # Reinspect before proposing removals. Never remove arbitrary extras.

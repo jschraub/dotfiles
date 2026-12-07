@@ -1,0 +1,29 @@
+name: Dotfiles CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dotfiles-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    container: archlinux:base
+    timeout-minutes: 15
+    steps:
+      - name: Install test tools
+        run: |
+          pacman -Syu --noconfirm --needed git python lua stow fish gnupg
+      - uses: actions/checkout@v4
+      - name: Check theme generation drift
+        run: python -B scripts/render_theme.py --check
+      - name: Run dotfiles test suite
+        run: python -B -m unittest discover -s tests -v

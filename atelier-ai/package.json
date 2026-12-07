@@ -1,9 +1,0 @@
-{
-  "name": "atelier-ai-runtime",
-  "private": true,
-  "version": "1.0.0",
-  "type": "module",
-  "dependencies": {
-    "@opencode/client": "2.4.1"
-  }
-}

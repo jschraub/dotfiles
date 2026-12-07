@@ -52,7 +52,8 @@ class Audit:
             if not stat.S_ISREG(metadata.st_mode):
                 self.report('DRIFT', str(target), 'not a regular file')
             elif source.read_bytes() != target.read_bytes():
-                self.report('DRIFT', str(target), f'content differs from {source.relative_to(self.root)}')
+                label = source.relative_to(self.root) if source.is_relative_to(self.root) else source
+                self.report('DRIFT', str(target), f'content differs from {label}')
             elif linked and source.resolve() != target.resolve():
                 self.report('DRIFT', str(target), 'content matches, but not linked to this checkout')
             else:
@@ -248,7 +249,11 @@ class Audit:
 
     def ai(self):
         atelier = self.atelier_dir()
-        ai_source = atelier / 'ai' if (atelier / 'ai/package.json').is_file() else self.root / 'atelier-ai'
+        ai_source = atelier / 'ai'
+        if not (ai_source / 'package.json').is_file():
+            self.report('UNKNOWN', 'Atelier OpenCode client runtime',
+                        f'missing {ai_source}; run ./install-atelier.sh --ensure-checkout')
+            return
         data = Path(os.environ.get('XDG_DATA_HOME') or self.home / '.local/share')
         runtime = data / 'atelier/ai-runtime'
         for name in ('package.json', 'package-lock.json', 'client.mjs'):
@@ -338,17 +343,21 @@ class Audit:
         self.value('default text editor', ['xdg-mime', 'query', 'default', 'text/plain'], 'atelier-editor.desktop')
 
     def casting(self):
-        try:
-            result = subprocess.run(['python3', '-B', str(self.root / 'quickshell/.config/quickshell/atelier/sharing.py'), '--check'],
-                                    capture_output=True, text=True, timeout=50, check=True)
-            data = json.loads(result.stdout)
-            for key in ('airplay', 'airplayCompatible', 'network'):
-                self.report('OK' if data.get(key) else 'DRIFT', 'sharing backend ' + key,
-                            data.get('airplayIssue', '') if key == 'airplayCompatible' and not data.get(key) else '')
-            for key in ('pipewiresrc', 'pulsesrc', 'x264enc'):
-                self.report('OK' if data.get('plugins', {}).get(key) else 'DRIFT', 'sharing GStreamer ' + key)
-        except (OSError, ValueError, subprocess.SubprocessError):
-            self.report('UNKNOWN', 'casting diagnostics', 'unable to query backends/plugins')
+        sharing = self.atelier_dir() / 'shell/.config/quickshell/atelier/sharing.py'
+        if not sharing.is_file():
+            self.report('UNKNOWN', 'casting diagnostics', f'Atelier checkout missing ({sharing}); run ./install-atelier.sh')
+        else:
+            try:
+                result = subprocess.run(['python3', '-B', str(sharing), '--check'],
+                                        capture_output=True, text=True, timeout=50, check=True)
+                data = json.loads(result.stdout)
+                for key in ('airplay', 'airplayCompatible', 'network'):
+                    self.report('OK' if data.get(key) else 'DRIFT', 'sharing backend ' + key,
+                                data.get('airplayIssue', '') if key == 'airplayCompatible' and not data.get(key) else '')
+                for key in ('pipewiresrc', 'pulsesrc', 'x264enc'):
+                    self.report('OK' if data.get('plugins', {}).get(key) else 'DRIFT', 'sharing GStreamer ' + key)
+            except (OSError, ValueError, subprocess.SubprocessError):
+                self.report('UNKNOWN', 'casting diagnostics', 'unable to query backends/plugins')
         self.report('UNKNOWN', 'casting runtime', 'test the real TV, GPU encoder, portal, pairing, audio and Stop on each machine')
 
     def external(self, item):
@@ -413,31 +422,38 @@ class Audit:
                 self.report('OK' if matches else 'DRIFT', directory, '' if matches else 'requires root:root 755')
             except FileNotFoundError:
                 self.report('DRIFT', directory, 'not staged')
-        source = self.root / 'quickshell/.config/quickshell/atelier'
-        names = {line.split()[-1] for line in (self.root / 'auth-setup/qmldir').read_text().splitlines() if line.strip()}
-        names |= {'lock.qml', 'greeter.qml', 'access_identity.py',
-                  'fingerprint_monitor.py', 'fingerprint_state.py', 'fingerprint_environment.py',
-                  'greetd_transport.py', 'greetd_protocol.py'}
-        for name in sorted(names):
-            self.file(source / name, Path('/etc/atelier/access') / name, mode=0o644, uid=0, gid=0)
-        self.file(self.root / 'auth-setup/qmldir', Path('/etc/atelier/access/qmldir'), mode=0o644, uid=0, gid=0)
-        for name in ('atelier-lock', 'atelier-fingerprint', 'atelier-login'):
-            self.file(self.root / 'auth-setup/pam' / name, Path('/etc/pam.d') / name, mode=0o644, uid=0, gid=0)
-        self.file(self.root / 'auth-setup/pam-method/pam_atelier_method.c', Path('/etc/atelier/access/pam_atelier_method.c'), mode=0o644, uid=0, gid=0)
-        self.file(self.root / 'scripts/build_auth_method.py', Path('/etc/atelier/access/auth_method_build.py'), mode=0o644, uid=0, gid=0)
-        pam = Path('/etc/pam.d/greetd')
-        if pam.is_file() and any(line.split() == ['auth', 'substack', 'atelier-login'] for line in pam.read_text().splitlines()):
-            self.file(self.root / 'auth-setup/pam/greetd', pam, mode=0o644, uid=0, gid=0)
-            module = Path('/usr/lib/security/pam_atelier_method.so')
-            stamp = Path('/etc/atelier/access/pam-method.sha256')
-            try:
-                metadata = module.stat()
-                matches = (not module.is_symlink() and not stamp.is_symlink() and metadata.st_uid == 0
-                           and metadata.st_mode & 0o7777 == 0o644
-                           and hashlib.sha256(module.read_bytes()).hexdigest() == stamp.read_text().strip())
-                self.report('OK' if matches else 'DRIFT', str(module), '' if matches else 'restage the selector module')
-            except FileNotFoundError:
-                self.report('DRIFT', str(module), 'restage the selector module')
+        atelier = self.atelier_dir()
+        source = atelier / 'shell/.config/quickshell/atelier'
+        auth_setup = atelier / 'access/auth-setup'
+        if not (auth_setup / 'qmldir').is_file():
+            self.report('UNKNOWN', 'Atelier access sources', f'missing {atelier}; run ./install-atelier.sh --ensure-checkout')
+        else:
+            names = {line.split()[-1] for line in (auth_setup / 'qmldir').read_text().splitlines() if line.strip()}
+            names |= {'lock.qml', 'greeter.qml', 'atelier_config.py', 'access_identity.py',
+                      'fingerprint_monitor.py', 'fingerprint_state.py', 'fingerprint_environment.py',
+                      'greetd_transport.py', 'greetd_protocol.py'}
+            for name in sorted(names):
+                self.file(source / name, Path('/etc/atelier/access') / name, mode=0o644, uid=0, gid=0)
+            self.file(auth_setup / 'qmldir', Path('/etc/atelier/access/qmldir'), mode=0o644, uid=0, gid=0)
+            for name in ('atelier-lock', 'atelier-fingerprint', 'atelier-login'):
+                self.file(auth_setup / 'pam' / name, Path('/etc/pam.d') / name, mode=0o644, uid=0, gid=0)
+            self.file(auth_setup / 'pam-method/pam_atelier_method.c', Path('/etc/atelier/access/pam_atelier_method.c'), mode=0o644, uid=0, gid=0)
+            self.file(atelier / 'access/build_auth_method.py', Path('/etc/atelier/access/auth_method_build.py'), mode=0o644, uid=0, gid=0)
+            pam = Path('/etc/pam.d/greetd')
+            if pam.is_file() and any(line.split() == ['auth', 'substack', 'atelier-login'] for line in pam.read_text().splitlines()):
+                self.file(auth_setup / 'pam/greetd', pam, mode=0o644, uid=0, gid=0)
+                module = Path('/usr/lib/security/pam_atelier_method.so')
+                stamp = Path('/etc/atelier/access/pam-method.sha256')
+                try:
+                    metadata = module.stat()
+                    matches = (not module.is_symlink() and not stamp.is_symlink() and metadata.st_uid == 0
+                               and metadata.st_mode & 0o7777 == 0o644
+                               and hashlib.sha256(module.read_bytes()).hexdigest() == stamp.read_text().strip())
+                    self.report('OK' if matches else 'DRIFT', str(module), '' if matches else 'restage the selector module')
+                except FileNotFoundError:
+                    self.report('DRIFT', str(module), 'restage the selector module')
+        self.file(self.root / 'atelier-theme/.config/atelier/theme.json',
+                  Path('/etc/atelier/access/theme.json'), mode=0o644, uid=0, gid=0)
         self.file(self.root / 'backgrounds/.config/backgrounds/tolkien/balrog.jpg',
                   Path('/usr/share/atelier/access/background.jpg'), mode=0o644, uid=0, gid=0)
         self.file(self.root / 'greetd-setup/greeter-avatar.png',

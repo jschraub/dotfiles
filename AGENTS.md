@@ -1,8 +1,13 @@
-# Atelier
+# Dotfiles
 
-Personal Arch/CachyOS dotfiles and Atelier, a Quickshell desktop for Hyprland.
+Personal Arch/CachyOS dotfiles and cross-app Atelier Amber theme source for Hyprland.
 Shared configuration serves `mini-mecha` and `oki-mecha`; preserve their distinct
 hardware, authentication and account-local settings.
+
+The Atelier Quickshell desktop shell lives in its own standalone repository
+(`jschraub/atelier`, checked out at `~/code/atelier` via `install-atelier.sh`).
+Dotfiles configures Atelier exclusively through `~/.config/atelier/theme.json`
+and `~/.config/atelier/config.json`.
 
 ## Protect the running machine
 

@@ -28,7 +28,7 @@ There are no username-specific theme paths.
 
 | Surface | Behavior |
 | --- | --- |
-| Atelier | Generated `Theme.qml`; QML live reload, no shell restart |
+| Atelier | Generated `atelier-theme/.config/atelier/theme.json` linked to `~/.config/atelier/theme.json`; QML `FileView` live reload, no shell restart |
 | Hyprland | Generated Lua colors; validate before installer reload |
 | Hyprlock | Generated `colors.conf`; next lock; PAM/idle unchanged |
 | Ghostty | Custom theme and all 16 ANSI colors; font 10, opacity **0.85** |

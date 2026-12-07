@@ -48,6 +48,14 @@ assert((type(atelier_display_controls.apply) == "function") == ADAPTER)
 '''
 
 
+ADAPTER_FIXTURE = '''local M = { version = 1 }
+function M.configure(rule) hl.monitor(rule) end
+function M.apply() end
+_G.atelier_display_controls = M
+return M
+'''
+
+
 @unittest.skipUnless(shutil.which('lua'), 'Lua interpreter required for deployed module-loading fixtures')
 class DisplayConfigLoadingTest(unittest.TestCase):
     def load(self, machine, adapter='missing'):
@@ -58,11 +66,11 @@ class DisplayConfigLoadingTest(unittest.TestCase):
             for name in ('common.lua', 'colors.lua'):
                 (config / name).symlink_to(COMMON / name)
             if adapter == 'installed':
-                (config / 'display_controls.lua').symlink_to(COMMON / 'display_controls.lua')
+                (config / 'display_controls.lua').write_text(ADAPTER_FIXTURE)
             elif adapter == 'atelier':
                 atelier_hypr = home / '.local/share/atelier/hypr'
                 atelier_hypr.mkdir(parents=True)
-                (atelier_hypr / 'display_controls.lua').symlink_to(COMMON / 'display_controls.lua')
+                (atelier_hypr / 'display_controls.lua').write_text(ADAPTER_FIXTURE)
             elif adapter == 'broken':
                 (config / 'display_controls.lua').write_text('error("BROKEN_DISPLAY_ADAPTER")\n')
             elif adapter == 'broken-link':

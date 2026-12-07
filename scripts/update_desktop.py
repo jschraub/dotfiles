@@ -18,7 +18,25 @@ import sys
 import tempfile
 
 from check_setup import Audit, registry
-from install_access import FILES, greeter_config
+
+ACCESS_UI_FILES = (
+    'Theme.qml', 'Label.qml', 'ActionButton.qml', 'SearchField.qml',
+    'AccessIdentity.qml', 'AccessCard.qml', 'AccessScene.qml', 'LockController.qml',
+    'GreeterController.qml', 'FingerprintPolicy.qml', 'atelier_config.py',
+    'access_identity.py', 'fingerprint_monitor.py', 'fingerprint_state.py',
+    'fingerprint_environment.py', 'GreetdTransport.qml', 'greetd_transport.py',
+    'greetd_protocol.py', 'lock.qml', 'greeter.qml',
+)
+
+
+def greeter_config(source):
+    old = 'hl.exec_cmd("regreet; hyprctl dispatch \'hl.dsp.exit()\'")'
+    new = 'hl.exec_cmd("/usr/bin/qs -p /etc/atelier/access/greeter.qml; hyprctl dispatch \'hl.dsp.exit()\'")'
+    if source.count(new) == 1 and old not in source:
+        return source
+    if source.count(old) != 1:
+        raise ValueError('Greeter startup changed; review its compositor config before installing')
+    return source.replace(old, new)
 
 ROOT = Path(__file__).resolve().parents[1]
 MACHINES = ('mini-mecha', 'oki-mecha')
@@ -52,11 +70,11 @@ SCRIPTS = {
     'zed': ('scripts/setup_zed.py', 'setup-zed.sh', 'scripts/apply_theme.py'),
     'keyring': ('scripts/setup-oo7.sh',),
 }
-MANUAL = ('setup-thunar.sh', 'scripts/configure_thunar.py', 'thunar/', 'scripts/setup_atelier_ai.py', 'atelier-ai/', 'setup-tty.sh', 'setup-cloudflare-skills.sh',
+MANUAL = ('setup-thunar.sh', 'scripts/configure_thunar.py', 'thunar/', 'setup-tty.sh', 'setup-cloudflare-skills.sh',
           'setup-mattpocock-skills.sh', 'install-greetd-regreet.sh', 'install-matrix.sh', 'install-pam-hyprlock.sh', 'install-upall-nopasswd.sh', 'pam-setup/', 'upall-setup/',
-          'matrix-setup/', 'scripts/setup-atelier-access.sh', 'scripts/cleanup-atelier.sh')
+          'matrix-setup/', 'scripts/cleanup-atelier.sh')
 SETUP_ACTIONS = {
-    'setup-ai': dict(title='Set up AI runtime', prefixes=('atelier-ai/', 'scripts/setup_atelier_ai.py'),
+    'setup-ai': dict(title='Set up AI runtime', prefixes=('install-atelier.sh',),
                      command='./setup.sh ai', reason='AI setup source changed. This is not a configuration audit.'),
     'setup-thunar': dict(title='Apply Thunar settings', prefixes=('thunar/', 'setup-thunar.sh', 'scripts/configure_thunar.py'),
                          command='./setup.sh thunar', reason='File-manager setup source changed. This is not a configuration audit.'),
@@ -270,23 +288,46 @@ class Updater:
         except (ValueError, KeyError, TypeError, UpdateError):
             raise UpdateError(f'Invalid/unrelated success record: {path}. Inspect it; it was not overwritten.') from None
 
+    def access_install_command(self):
+        cmd = [
+            'sudo', sys.executable, '-B', str(self.atelier_dir / 'access/install_access.py'),
+            '--account', pwd.getpwuid(os.getuid()).pw_name,
+            '--greeter-hyprland', str(self.root / 'greetd-setup/etc/greetd/hyprland.lua'),
+            '--background', str(self.root / 'backgrounds/.config/backgrounds/tolkien/balrog.jpg'),
+            '--avatar', str(self.root / 'greetd-setup/greeter-avatar.png'),
+        ]
+        theme_json = self.root / 'atelier-theme/.config/atelier/theme.json'
+        if theme_json.is_file():
+            cmd.extend(['--theme', str(theme_json)])
+        return cmd
+
     def access_files(self):
-        ui = 'quickshell/.config/quickshell/atelier/'
-        files = {ui + name: '/etc/atelier/access/' + name for name in FILES}
+        atelier = self.atelier_dir
+        files = {}
+        ui = atelier / 'shell/.config/quickshell/atelier'
+        auth = atelier / 'access/auth-setup'
+        if (auth / 'qmldir').is_file():
+            for name in ACCESS_UI_FILES:
+                files[ui / name] = '/etc/atelier/access/' + name
+            files.update({
+                auth / 'qmldir': '/etc/atelier/access/qmldir',
+                auth / 'pam/atelier-lock': '/etc/pam.d/atelier-lock',
+                auth / 'pam/atelier-fingerprint': '/etc/pam.d/atelier-fingerprint',
+                auth / 'pam/atelier-login': '/etc/pam.d/atelier-login',
+                auth / 'pam-method/pam_atelier_method.c': '/etc/atelier/access/pam_atelier_method.c',
+                atelier / 'access/build_auth_method.py': '/etc/atelier/access/auth_method_build.py',
+            })
+            pam = self.system / 'etc/pam.d/greetd'
+            if pam.is_file() and any(line.split() == ['auth', 'substack', 'atelier-login'] for line in pam.read_text().splitlines()):
+                files[auth / 'pam/greetd'] = '/etc/pam.d/greetd'
         files.update({
-            'auth-setup/qmldir': '/etc/atelier/access/qmldir',
-            'backgrounds/.config/backgrounds/tolkien/balrog.jpg': '/usr/share/atelier/access/background.jpg',
-            'greetd-setup/greeter-avatar.png': f'/usr/share/atelier/access/avatars/{os.getuid()}.png',
-            'auth-setup/pam/atelier-lock': '/etc/pam.d/atelier-lock',
-            'auth-setup/pam/atelier-fingerprint': '/etc/pam.d/atelier-fingerprint',
-            'auth-setup/pam/atelier-login': '/etc/pam.d/atelier-login',
-            'auth-setup/pam-method/pam_atelier_method.c': '/etc/atelier/access/pam_atelier_method.c',
-            'scripts/build_auth_method.py': '/etc/atelier/access/auth_method_build.py',
-            'greetd-setup/etc/greetd/hyprland.lua': '/etc/greetd/atelier-hyprland.lua',
+            self.root / 'backgrounds/.config/backgrounds/tolkien/balrog.jpg': '/usr/share/atelier/access/background.jpg',
+            self.root / 'greetd-setup/greeter-avatar.png': f'/usr/share/atelier/access/avatars/{os.getuid()}.png',
+            self.root / 'greetd-setup/etc/greetd/hyprland.lua': '/etc/greetd/atelier-hyprland.lua',
         })
-        pam = self.system / 'etc/pam.d/greetd'
-        if pam.is_file() and any(line.split() == ['auth', 'substack', 'atelier-login'] for line in pam.read_text().splitlines()):
-            files['auth-setup/pam/greetd'] = '/etc/pam.d/greetd'
+        theme_json = self.root / 'atelier-theme/.config/atelier/theme.json'
+        if theme_json.is_file():
+            files[theme_json] = '/etc/atelier/access/theme.json'
         return files
 
     def access_status(self, baseline=None):
@@ -294,14 +335,21 @@ class Updater:
         if not staged:
             return False, []
         differences = []
+        pam_dir = self.atelier_dir / 'access/auth-setup/pam'
         for source, destination in self.access_files().items():
-            expected = (self.root / source).read_bytes()
-            if source == 'greetd-setup/etc/greetd/hyprland.lua':
+            expected = source.read_bytes()
+            if source == self.root / 'greetd-setup/etc/greetd/hyprland.lua':
                 expected = greeter_config(expected.decode()).encode()
             target = self.system / destination.lstrip('/')
             if target.is_symlink() or not target.is_file() or target.read_bytes() != expected:
-                if source.startswith('auth-setup/pam/') and target.is_file():
-                    previous = self.run(['git', 'show', f'{baseline}:{source}'], capture=True).stdout.encode() if baseline else None
+                if source.parent == pam_dir and target.is_file():
+                    previous = None
+                    if (self.atelier_dir / '.git').exists():
+                        rev = subprocess.run(['git', '-C', str(self.atelier_dir), 'show',
+                                              f'HEAD:{source.relative_to(self.atelier_dir)}'],
+                                             capture_output=True)
+                        if rev.returncode == 0:
+                            previous = rev.stdout
                     if target.is_symlink() or target.read_bytes() != previous:
                         raise UpdateError(f'Local/unknown PAM policy differs: {destination}. Review it manually; routine updates will not overwrite it.')
                 differences.append(destination)
@@ -535,7 +583,7 @@ class Updater:
         if plan['access']:
             if not confirm('Refresh the listed root-owned UI/PAM/assets with sudo? Existing differing copies are backed up. Selection is unchanged.'):
                 raise UpdateError('Authentication refresh deferred. No success revision recorded; rerun when ready.')
-            self.run(['sudo', sys.executable, '-B', self.root / 'scripts/install_access.py', '--account', pwd.getpwuid(os.getuid()).pw_name])
+            self.run(self.access_install_command())
         self.validate()
         checks['configuration'] = 'passed'
         if os.environ.get('HYPRLAND_INSTANCE_SIGNATURE') and any(item in plan['selected'] for item in ('hyprland', 'quickshell')):
@@ -749,7 +797,7 @@ def main(argv=None):
         updater.run(['git', 'merge', '--ff-only', 'origin/main'])
         after = updater.git('rev-parse', 'HEAD')
         changed = updater.git('diff', '--name-only', before, after).splitlines()
-        if any(path in changed for path in ('update.sh', 'scripts/update_desktop.py', 'scripts/check_setup.py', 'scripts/install_access.py')):
+        if any(path in changed for path in ('update.sh', 'scripts/update_desktop.py', 'scripts/check_setup.py')):
             raise UpdateError('Updater code changed. Rerun ./update.sh to use the new implementation before applying configuration.')
         machine, items, entries = updater.preflight(args.machine)
         plan = updater.plan(machine, items, entries)

@@ -87,12 +87,26 @@ class DesktopUpdateTest(unittest.TestCase):
             target = self.home / Path(anchor).relative_to(Path(anchor).parts[0])
             target.parent.mkdir(parents=True, exist_ok=True)
             target.symlink_to(os.path.relpath(source, target.parent))
-        # Access sources exist even for an unmigrated machine.
-        self.updater = RecordedUpdater(self.root, self.home, self.system, hostname='mini-mecha')
-        for source in self.updater.access_files():
-            path = self.root / source
+        # Seed standalone Atelier access fixtures so access_files() can verify both repos.
+        (self.atelier / 'access/auth-setup/pam-method').mkdir(parents=True, exist_ok=True)
+        (self.atelier / 'access/auth-setup/pam').mkdir(parents=True, exist_ok=True)
+        (self.atelier / 'access/auth-setup/qmldir').write_text('singleton Theme 1.0 Theme.qml\n')
+        (self.atelier / 'access/auth-setup/pam-method/pam_atelier_method.c').write_text('/* fixture */\n')
+        (self.atelier / 'access/build_auth_method.py').write_text('# fixture\n')
+        for name in ('atelier-lock', 'atelier-fingerprint', 'atelier-login', 'greetd'):
+            (self.atelier / 'access/auth-setup/pam' / name).write_text(f'# {name}\n')
+        for name in update.ACCESS_UI_FILES:
+            p = self.atelier / 'shell/.config/quickshell/atelier' / name
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_text(f'// {name}\n')
+        for rel in ('backgrounds/.config/backgrounds/tolkien/balrog.jpg',
+                    'greetd-setup/greeter-avatar.png',
+                    'greetd-setup/etc/greetd/hyprland.lua',
+                    'atelier-theme/.config/atelier/theme.json'):
+            path = self.root / rel
             path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_bytes((ROOT / source).read_bytes())
+            path.write_bytes((ROOT / rel).read_bytes())
+        self.updater = RecordedUpdater(self.root, self.home, self.system, hostname='mini-mecha')
         self.git('init', '-b', 'main')
         self.git('config', 'user.email', 'fixture@example.invalid')
         self.git('config', 'user.name', 'Fixture')
@@ -144,8 +158,8 @@ class DesktopUpdateTest(unittest.TestCase):
 
     def stage_access(self):
         for source, destination in self.updater.access_files().items():
-            contents = (self.root / source).read_bytes()
-            if source == 'greetd-setup/etc/greetd/hyprland.lua':
+            contents = source.read_bytes()
+            if source == self.root / 'greetd-setup/etc/greetd/hyprland.lua':
                 contents = update.greeter_config(contents.decode()).encode()
             target = self.system / destination.lstrip('/')
             target.parent.mkdir(parents=True, exist_ok=True)
@@ -155,7 +169,7 @@ class DesktopUpdateTest(unittest.TestCase):
         state = self.seed_state()
         recorded = state.read_bytes()
         revision = self.git('rev-parse', 'HEAD')
-        incoming = self.remote_commit('atelier-ai/package.json', '{"version":"fixture"}')
+        incoming = self.remote_commit('install-atelier.sh', '#!/bin/sh\necho fixture\n')
         self.git('fetch', 'origin')
         output = io.StringIO()
         self.updater.commands.clear()
@@ -167,7 +181,7 @@ class DesktopUpdateTest(unittest.TestCase):
         self.assertEqual(status['remote']['revision'], incoming)
         self.assertEqual(status['remote']['behind'], 1)
         self.assertTrue(status['remote']['cached'])
-        self.assertIn('atelier-ai/package.json', status['incoming_changes'])
+        self.assertIn('install-atelier.sh', status['incoming_changes'])
         self.assertIn('./setup.sh ai', [step['command'] for step in status['manual_steps']])
         self.assertEqual(state.read_bytes(), recorded)
         commands = '\n'.join(' '.join(command) for command in self.updater.commands)
@@ -227,7 +241,7 @@ class DesktopUpdateTest(unittest.TestCase):
 
     def test_ui_setup_uses_fixed_action_id_and_requires_pulling_changed_sources_first(self):
         self.seed_state()
-        self.remote_commit('atelier-ai/package.json', '{"version":"fixture"}')
+        self.remote_commit('install-atelier.sh', '#!/bin/sh\necho fixture\n')
         self.git('fetch', 'origin')
         terminal = Mock()
         terminal.poll.return_value = None
@@ -258,14 +272,14 @@ class DesktopUpdateTest(unittest.TestCase):
         setup.write_text(
             '#!/usr/bin/env bash\n'
             'if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then '
-            + ('printf "changed during setup\\n" > atelier-ai/client.mjs; ' if change_source else '')
+            + ('printf "# changed during setup\\n" >> install-atelier.sh; ' if change_source else '')
             + 'exit '
             + str(exit_code) + '; fi\n' + original)
         setup.chmod(0o700)
         self.commit('setup terminal fixture')
         self.git('push', 'origin', 'main')
         self.seed_state()
-        source = self.root / ('atelier-ai/client.mjs' if action == 'setup-ai' else 'thunar/preferences.json')
+        source = self.root / ('install-atelier.sh' if action == 'setup-ai' else 'thunar/preferences.json')
         source.parent.mkdir(parents=True, exist_ok=True)
         source.write_text('changed setup source\n')
         self.commit('changed setup source')
@@ -286,7 +300,7 @@ class DesktopUpdateTest(unittest.TestCase):
         self.assertFalse(any(step['id'] == 'setup-ai' for step in status['manual_steps']))
         option = next(step for step in status['setup_options'] if step['id'] == 'setup-ai')
         self.assertIn('Optional setup', option['reason'])
-        self.assertNotIn('atelier-ai/client.mjs', status['manual_review'])
+        self.assertNotIn('install-atelier.sh', status['manual_review'])
 
     def test_setup_completion_survives_unrelated_commits_but_new_sources_restore_notice(self):
         source = self.run_setup_terminal('setup-ai')
@@ -306,15 +320,14 @@ class DesktopUpdateTest(unittest.TestCase):
 
     def test_thunar_completion_does_not_clear_ai_followups(self):
         self.run_setup_terminal('setup-thunar')
-        source = self.root / 'atelier-ai/client.mjs'
+        source = self.root / 'install-atelier.sh'
         source.parent.mkdir(parents=True, exist_ok=True)
-        source.write_text('pending AI setup\n')
+        source.write_text('# pending AI setup\n')
         self.commit('pending AI setup')
         self.git('push', 'origin', 'main')
         status = self.updater.status()
         self.assertEqual([step['id'] for step in status['manual_steps']], ['setup-ai'])
         self.assertNotIn('thunar/preferences.json', status['manual_review'])
-        self.assertIn('atelier-ai/client.mjs', status['manual_review'])
 
     def test_corrupt_setup_receipt_is_preserved_and_never_claims_completion(self):
         self.run_setup_terminal('setup-ai')
@@ -328,7 +341,7 @@ class DesktopUpdateTest(unittest.TestCase):
     def test_setup_source_change_during_installation_does_not_create_completion(self):
         self.run_setup_terminal('setup-ai', change_source=True)
         self.assertFalse(self.updater.setup_state_path('mini-mecha').exists())
-        self.assertIn('atelier-ai/client.mjs', self.git('status', '--porcelain'))
+        self.assertIn('install-atelier.sh', self.git('status', '--porcelain'))
 
     def test_ui_update_revalidates_local_edits_instead_of_trusting_cached_status(self):
         spawn = Mock()

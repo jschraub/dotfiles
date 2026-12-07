@@ -19,10 +19,14 @@ spec.loader.exec_module(module)
 
 class SetupAuditTest(unittest.TestCase):
     def test_casting_audit_includes_actionable_sender_compatibility_failure(self):
+        sharing = self.home / 'code/atelier/shell/.config/quickshell/atelier/sharing.py'
+        sharing.parent.mkdir(parents=True, exist_ok=True)
+        sharing.write_text('# fixture\n')
         data = dict(airplay=True, airplayCompatible=False, network=True,
                     airplayIssue='Doubletake is missing required AirPlay control flags: -device-id.',
                     plugins={key: True for key in ('pipewiresrc', 'pulsesrc', 'x264enc')})
-        with patch.object(module.subprocess, 'run', return_value=subprocess.CompletedProcess([], 0, json.dumps(data), '')):
+        with patch.dict(os.environ, ATELIER_DIR=str(self.home / 'code/atelier')), \
+                patch.object(module.subprocess, 'run', return_value=subprocess.CompletedProcess([], 0, json.dumps(data), '')):
             self.audit.casting()
         self.assertEqual(self.audit.counts['DRIFT'], 1)
         self.assertIn('-device-id', self.output.getvalue())
