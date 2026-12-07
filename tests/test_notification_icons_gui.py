@@ -52,20 +52,45 @@ class NotificationIconsGuiTest(unittest.TestCase):
                         break
                     time.sleep(.03)
                 self.assertIsNone(process.poll())
-                def wait_for(predicate):
+                def wait_for(predicate, method='status'):
                     deadline = time.monotonic() + 4
                     while time.monotonic() < deadline:
-                        state = json.loads(ipc('status'))
+                        state = json.loads(ipc(method))
                         if predicate(state):
                             return state
                         time.sleep(.02)
-                    self.fail('Notification icon did not settle: ' + ipc('status'))
+                    self.fail('Notification image did not settle: ' + ipc(method))
                 state = wait_for(lambda state: state['magenta'] > 0 or state['painted'] > 4)
                 self.assertEqual(state['magenta'], 0, 'Broken notification icon placeholder is visible: ' + str(state))
                 self.assertTrue(state['fallbackVisible'], state)
                 self.assertGreater(state['painted'], 4, state)
                 self.assertEqual(state['removals'], 0)
-                for icon in (str(target / 'does-not-exist.svg'), str(broken), '', 'https://example.invalid/icon.png'):
+                for compact in ('false', 'true'):
+                    ipc('compact', compact)
+                    ipc('contentImage', '')
+                    baseline = json.loads(ipc('contentStatus'))['height']
+                    for missing in ('image://icon/atelier-missing-removable-drive',
+                                    'image://icon/invalid%ZZ', str(broken),
+                                    (target / 'missing content.png').as_uri()):
+                        ipc('contentImage', missing)
+                        content = wait_for(lambda s: s['magenta'] > 0 or
+                                           (not s['imageVisible'] and s['height'] == baseline), 'contentStatus')
+                        self.assertEqual(content['magenta'], 0, 'Missing content image paints the checkerboard: ' + str(content))
+                        self.assertEqual(content['height'], baseline, 'Missing content image leaves an empty image slot')
+                        self.assertEqual(content['title'], 'SanDisk Ultra USB 3.0 can be safely unplugged')
+                        self.assertEqual(content['body'], 'The device can be removed.')
+                        self.assertEqual(content['removals'], 0)
+                    for valid in (str(native), native.as_uri()):
+                        ipc('contentImage', valid)
+                        content = wait_for(lambda s: s['imageVisible'] and s['cyan'] > 20, 'contentStatus')
+                        self.assertEqual(content['magenta'], 0)
+                        self.assertEqual(content['imageHeight'], 80 if compact == 'true' else 100)
+                        self.assertGreater(content['height'], baseline)
+                        ipc('contentImage', 'image://icon/atelier-missing-removable-drive')
+                        content = wait_for(lambda s: not s['imageVisible'] and s['height'] == baseline, 'contentStatus')
+                        self.assertEqual(content['magenta'], 0)
+                for icon in (str(target / 'does-not-exist.svg'), str(broken), '', 'https://example.invalid/icon.png',
+                             'image://icon/atelier-missing-header'):
                     ipc('icon', icon)
                     state = wait_for(lambda state: state['fallbackVisible'] and state['painted'] > 4)
                     self.assertFalse(state['nativeVisible'])

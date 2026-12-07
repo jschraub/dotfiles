@@ -122,6 +122,9 @@ Notification app icons use the sender's installed theme icon or local image when
 available. Missing names, unreadable files and unsupported images fall back to a
 Nerd Font bell, never Quickshell's magenta missing-icon placeholder. An icon-only
 notification replacement refreshes the snapshot without changing its actions.
+Content images are checked separately, including theme-icon URLs supplied by
+senders such as Thunar. Missing or unreadable content images are omitted without
+an empty image slot; notification text, actions and valid images remain intact.
 
 ### Advanced boot options
 

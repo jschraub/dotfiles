@@ -13,7 +13,7 @@ ShellRoot {
     }
     FloatingWindow {
         id: window
-        implicitWidth: 420; implicitHeight: 220
+        implicitWidth: 420; implicitHeight: 360
         color: Atelier.Theme.background
         Atelier.NotificationCard {
             id: card
@@ -32,6 +32,29 @@ ShellRoot {
     IpcHandler {
         target: "test"
         function icon(value: string): void { card.record = Object.assign({}, card.record, { icon: value }); }
+        function contentImage(value: string): void {
+            card.record = Object.assign({}, card.record, { app: "thunar",
+                title: "SanDisk Ultra USB 3.0 can be safely unplugged",
+                body: "The device can be removed.", critical: false, image: value });
+        }
+        function compact(value: bool): void { card.compact = value; }
+        function contentStatus(): string {
+            const image = imageProbe.grabImage(window.contentItem);
+            const scale = window.screen.devicePixelRatio;
+            let magenta = 0, cyan = 0;
+            for (let y = 0; y < Math.min(image.height, card.height * scale); y++)
+                for (let x = 0; x < image.width; x++)
+                    {
+                        if (image.red(x, y) > 150 && image.blue(x, y) > 150 && image.green(x, y) < 80) magenta++;
+                        if (image.red(x, y) < 50 && image.green(x, y) > 150 && image.blue(x, y) > 150) cyan++;
+                    }
+            const content = find(card, "notification-content-image");
+            return JSON.stringify({ magenta: magenta, cyan: cyan, height: card.height,
+                imageVisible: !!content && content.visible,
+                imageHeight: content ? content.height : 0,
+                imageStatus: content ? content.status : -1,
+                title: card.record.title, body: card.record.body, removals: fakeService.removals });
+        }
         function status(): string {
             const item = find(card, "notification-icon");
             const image = imageProbe.grabImage(window.contentItem);

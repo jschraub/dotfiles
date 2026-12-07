@@ -59,6 +59,9 @@ class NotificationTest(unittest.TestCase):
                 self.assertEqual(status()["live"], 1)
                 notify("Original", replacement=first, icon="fixture-updated-icon")
                 self.assertEqual(status()["icons"], ["fixture-updated-icon"])
+                notify("Original", replacement=first, icon="fixture-updated-icon",
+                       hints="{'image-path': <'fixture-missing-drive'>}")
+                self.assertEqual(status()["images"], ["image://icon/fixture-missing-drive"])
                 replacement = notify("Updated", replacement=first, timeout=200)
                 self.assertEqual(first, replacement)
                 self.assertEqual(status()["count"], 1)

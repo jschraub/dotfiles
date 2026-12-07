@@ -111,6 +111,9 @@ Coverage includes:
 - Fake notification cards at 1×, 1.5× and 2× check missing/broken image fallback,
   local PNG/file-URI icons and pixels in the actual header. They do not own the
   notification service. Private-bus protocol checks cover icon-only replacement.
+  Thunar-style missing content icons also check whole-card pixels, collapsed
+  image space, compact/full cards and valid-to-missing image replacements.
+  Private-bus checks confirm named `image-path` hints reach that content path.
 - Update-panel checks cover the compact summary and keyboard information toggle
   at 1×, 1.5× and 2×. The native menu regression loads 60 fake audit components
   after opening, scrolls to the end and back, and checks that actions stay visible:
