@@ -25,6 +25,7 @@ class KeybindingsTest(unittest.TestCase):
             ("S", 64, "Workspaces"), ("mouse_down", 64, "Workspaces"),
             ("Print", 1, "Screenshots"), ("XF86AudioPlay", 0, "Audio & media"),
             ("XF86MonBrightnessUp", 0, "Brightness"), ("L", 64, "Session & power"),
+            ("K", 64, "Session & power"),
             ("switch:on:Lid Switch", 0, "Session & power"), ("E", 4, "Other"),
         ]:
             with self.subTest(key=key, modifiers=modifiers):
@@ -78,7 +79,7 @@ class KeybindingsTest(unittest.TestCase):
         '''
         result = subprocess.run(["lua", "-", str(config_dir)], input=lua,
                                 text=True, capture_output=True, check=True)
-        self.assertEqual(result.stdout.splitlines(), ["Show searchable Hyprland keybindings", "74"])
+        self.assertEqual(result.stdout.splitlines(), ["Show searchable Hyprland keybindings", "75"])
 
     def test_ai_shortcut_opens_panel_without_submitting_a_prompt(self):
         config = (ROOT / "hyprland-common/.config/hypr/common.lua").read_text()

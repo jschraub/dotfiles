@@ -44,7 +44,7 @@ def category_for(binding):
                 return "Help"
             if key in ("return", "e", "space", "b", "w", "g", "h", "v", "backslash"):
                 return "Applications"
-            if key in ("l", "backspace", "delete"):
+            if key in ("k", "l", "backspace", "delete"):
                 return "Session & power"
     return "Other"
 
