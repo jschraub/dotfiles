@@ -16,6 +16,7 @@ import socket
 import subprocess
 import sys
 import tempfile
+import time
 
 from check_setup import Audit, registry
 
@@ -112,7 +113,40 @@ class Updater:
 
     @property
     def atelier_dir(self):
-        return Path(os.environ.get('ATELIER_DIR') or self.home / 'code/atelier')
+        return Path(os.environ.get('ATELIER_DIR') or self.home / 'code/atelier').resolve()
+
+    def atelier_git(self, *args):
+        return self.git('-C', self.atelier_dir, *args)
+
+    def atelier_revision(self):
+        repo = self.atelier_dir
+        if not (repo / '.git').exists() or self.atelier_git('rev-parse', '--show-toplevel') != str(repo):
+            raise UpdateError('Standalone Atelier checkout required. Run ./install-atelier.sh --ensure-checkout first.')
+        if (self.atelier_git('symbolic-ref', '--quiet', '--short', 'HEAD') != 'main'
+                or self.atelier_git('rev-parse', '--abbrev-ref', '@{upstream}') != 'origin/main'):
+            raise UpdateError('Atelier requires main tracking origin/main.')
+        if self.atelier_git('status', '--porcelain', '--untracked-files=normal'):
+            raise UpdateError('Atelier has local changes. Preserve them before updating.')
+        other = self.atelier_git('ls-files', '--others', '-z', '--', 'shell', 'hypr', 'bin', 'access')
+        if any(name and not stow_ignored(name) for name in other.split('\0')):
+            raise UpdateError('Untracked files in Atelier deployment sources need manual review.')
+        for name in ('MERGE_HEAD', 'CHERRY_PICK_HEAD', 'REVERT_HEAD', 'rebase-merge', 'rebase-apply'):
+            if (repo / self.atelier_git('rev-parse', '--git-path', name)).exists():
+                raise UpdateError('Finish the in-progress Atelier Git operation before updating.')
+        return self.atelier_git('rev-parse', 'HEAD')
+
+    def atelier_remote(self):
+        ahead, behind = map(int, self.atelier_git('rev-list', '--left-right', '--count', 'HEAD...origin/main').split())
+        return dict(cached=True, revision=self.atelier_git('rev-parse', 'origin/main'), ahead=ahead, behind=behind)
+
+    def fetch_origins(self, timeout=None):
+        self.atelier_revision()
+        deadline = time.monotonic() + timeout if timeout is not None else None
+        for repo in ([], ['-C', self.atelier_dir]):
+            remaining = deadline - time.monotonic() if deadline is not None else None
+            if remaining is not None and remaining <= 0:
+                raise UpdateError('Repository check timed out.')
+            self.run(['git', *repo, 'fetch', 'origin'], capture=True, timeout=remaining)
 
     def _symlink_targets_prefix(self, link_path, prefix):
         if not link_path.is_symlink():
@@ -223,6 +257,9 @@ class Updater:
             sources += ('scripts/apply_theme.py', 'scripts/render_theme.py', 'theme/')
         files = self.git('ls-files', '-z', '--', *sources).split('\0')
         digest = hashlib.sha256()
+        if action == 'setup-ai':
+            self.atelier_revision()
+            digest.update(self.atelier_git('ls-tree', 'HEAD', '--', 'ai', 'install.sh').encode())
         for name in sorted(filter(None, files)):
             file = self.root / name
             content = os.readlink(file).encode() if file.is_symlink() else file.read_bytes()
@@ -268,10 +305,12 @@ class Updater:
         finally:
             Path(temporary).unlink(missing_ok=True)
 
-    def baseline(self, machine):
+    def deployment(self, machine):
         path = self.state_path(machine)
+        if path.is_symlink():
+            raise UpdateError('Deployment record is a symlink. Review it manually.')
         if not path.exists():
-            return None
+            return {}
         try:
             state = json.loads(path.read_text())
             revision = state['revision']
@@ -284,9 +323,24 @@ class Updater:
             self.git('cat-file', '-e', revision + '^{commit}')
             if self.run(['git', 'merge-base', '--is-ancestor', revision, 'HEAD'], capture=True, allowed=(0, 1)).returncode:
                 raise ValueError()
-            return revision
+            if not isinstance(state.get('checks', {}), dict) or type(state.get('access_verified', False)) is not bool:
+                raise ValueError()
+            if 'atelier_revision' in state or 'atelier_checkout' in state or state.get('access_verified'):
+                previous = state['atelier_revision']
+                if (state['atelier_checkout'] != str(self.atelier_dir)
+                        or not re.fullmatch('[0-9a-f]{40}', previous)
+                        or self.run(['git', '-C', self.atelier_dir, 'merge-base', '--is-ancestor', previous, 'HEAD'],
+                                    capture=True, allowed=(0, 1)).returncode):
+                    raise ValueError()
+            return state
         except (ValueError, KeyError, TypeError, UpdateError):
             raise UpdateError(f'Invalid/unrelated success record: {path}. Inspect it; it was not overwritten.') from None
+
+    @staticmethod
+    def access_baseline(record):
+        if record.get('access_verified') is True and record.get('checks', {}).get('installed_scope') == 'passed':
+            return record.get('atelier_revision')
+        return None
 
     def access_install_command(self):
         cmd = [
@@ -330,10 +384,12 @@ class Updater:
             files[theme_json] = '/etc/atelier/access/theme.json'
         return files
 
-    def access_status(self, baseline=None):
+    def access_status(self, atelier_baseline=None):
         staged = (self.system / 'etc/atelier/access').is_dir()
         if not staged:
             return False, []
+        if not (self.atelier_dir / 'access/auth-setup/qmldir').is_file():
+            raise UpdateError('Atelier Access sources missing. Review the standalone checkout.')
         differences = []
         pam_dir = self.atelier_dir / 'access/auth-setup/pam'
         for source, destination in self.access_files().items():
@@ -342,15 +398,15 @@ class Updater:
                 expected = greeter_config(expected.decode()).encode()
             target = self.system / destination.lstrip('/')
             if target.is_symlink() or not target.is_file() or target.read_bytes() != expected:
-                if source.parent == pam_dir and target.is_file():
+                if source.parent == pam_dir and (target.exists() or target.is_symlink()):
                     previous = None
-                    if (self.atelier_dir / '.git').exists():
+                    if atelier_baseline and source.name != 'greetd':
                         rev = subprocess.run(['git', '-C', str(self.atelier_dir), 'show',
-                                              f'HEAD:{source.relative_to(self.atelier_dir)}'],
+                                              f'{atelier_baseline}:{source.relative_to(self.atelier_dir)}'],
                                              capture_output=True)
                         if rev.returncode == 0:
                             previous = rev.stdout
-                    if target.is_symlink() or target.read_bytes() != previous:
+                    if target.is_symlink() or not target.is_file() or target.read_bytes() != previous:
                         raise UpdateError(f'Local/unknown PAM policy differs: {destination}. Review it manually; routine updates will not overwrite it.')
                 differences.append(destination)
         pam = self.system / 'etc/pam.d/greetd'
@@ -381,10 +437,13 @@ class Updater:
             raise UpdateError('Unexpected dependency query response; no packages were installed.')
         return missing
 
-    def plan(self, machine, items, entries):
+    def plan(self, machine, items, entries, *, atelier_revision=None):
         revision = self.git('rev-parse', 'HEAD')
-        baseline = self.baseline(machine)
-        previous_items = json.loads(self.state_path(machine).read_text()).get('items', []) if baseline else []
+        record = self.deployment(machine)
+        baseline = record.get('revision')
+        previous_items = record.get('items', [])
+        atelier_revision = atelier_revision or self.atelier_revision()
+        atelier_baseline = record.get('atelier_revision')
         changes = self.git('diff', '--name-only', '-z', baseline, revision).split('\0') if baseline else []
         changes = [path for path in changes if path]
         selected = []
@@ -392,21 +451,25 @@ class Updater:
         for item in items:
             prefixes = tuple(package + '/' for package in self.stow_packages([item], entries, machine)) + SCRIPTS.get(item, ())
             if (item not in previous_items or 'setup.sh' in changes
-                    or (item == 'quickshell' and atelier_migrate)
+                    or (item == 'quickshell' and (atelier_migrate or atelier_revision != atelier_baseline))
                     or any(path.startswith(prefixes) for path in changes)):
                 selected.append(item)
-        staged, access = self.access_status(baseline)
+        pam_baseline = self.access_baseline(record)
+        staged, access = self.access_status(pam_baseline)
         missing = self.missing_packages(items, entries)
         manual = [path for path in changes if path.startswith(MANUAL) or path.endswith('/fish_plugins')]
         return dict(machine=machine, revision=revision, baseline=baseline, changes=changes,
                     items=items, selected=selected, stow=self.stow_packages(selected, entries, machine),
                     missing=missing, staged=staged, access=access, manual=manual,
-                    atelier_migrate=atelier_migrate)
+                    atelier_migrate=atelier_migrate, atelier_revision=atelier_revision,
+                    atelier_baseline=atelier_baseline, pam_baseline=pam_baseline,
+                    last_verified_at=record.get('verified_at'), checks=record.get('checks', {}))
 
     def show(self, plan):
         print(f"\nMachine: {plan['machine']}\nCheckout: {self.root}")
         ahead, behind = self.git('rev-list', '--left-right', '--count', 'HEAD...origin/main').split()
         print(f'Cached origin/main: {ahead} local-only, {behind} incoming commits')
+        print(f"Atelier: {(plan['atelier_baseline'] or 'unverified')[:12]} → {plan['atelier_revision'][:12]}")
         print('Baseline: ' + (plan['baseline'][:12] if plan['baseline'] else 'first update; reconcile installed configuration once'))
         if plan['baseline'] and plan['baseline'] != plan['revision']:
             print(self.git('log', '--oneline', plan['baseline'] + '..' + plan['revision']))
@@ -428,6 +491,7 @@ class Updater:
                       machine=None, last_verified_revision=None, last_verified_checked=False,
                       remote=dict(cached=True),
                       incoming_changes=[], local_changes=[], installed_items=[],
+                      atelier_incoming_changes=[], atelier_local_changes=[],
                       refresh=[], manual_steps=[], setup_options=[], blockers=[], can_check=False, can_update=False,
                       missing_dependencies=[], authentication_refresh_required=False,
                       update_active=False, last_verified_at=None, checks={})
@@ -443,15 +507,23 @@ class Updater:
             status['blockers'].append('Cached origin/main is unavailable; no network check was attempted.')
         try:
             machine, items, entries = self.preflight(requested)
-            status.update(machine=machine, installed_items=items, can_check=True)
-            plan = self.plan(machine, items, entries)
+            status.update(machine=machine, installed_items=items)
+            status.update(atelier_revision=self.atelier_revision(), can_check=True)
+            status['atelier_remote'] = self.atelier_remote()
+            if status['atelier_remote']['ahead']:
+                status['blockers'].append('Atelier main is ahead of or diverged from cached origin/main.')
+            if status['atelier_remote']['behind']:
+                status['atelier_incoming_changes'] = self.atelier_git('diff', '--name-only', 'HEAD...origin/main').splitlines()
+            plan = self.plan(machine, items, entries, atelier_revision=status['atelier_revision'])
+            status.update(atelier_last_verified_revision=plan['atelier_baseline'])
+            if plan['atelier_baseline']:
+                status['atelier_local_changes'] = self.atelier_git('diff', '--name-only', plan['atelier_baseline'],
+                                                                   plan['atelier_revision']).splitlines()
             status.update(last_verified_revision=plan['baseline'], last_verified_checked=True, local_changes=plan['changes'],
                           refresh=plan['selected'], missing_dependencies=plan['missing'],
                           authentication_refresh_required=bool(plan['access']),
                           can_update=not status['blockers'])
-            if plan['baseline']:
-                record = json.loads(self.state_path(machine).read_text())
-                status.update(last_verified_at=record.get('verified_at'), checks=record.get('checks', {}))
+            status.update(last_verified_at=plan['last_verified_at'], checks=plan['checks'])
             lock_path = self.state_path(machine).with_suffix('.lock')
             if lock_path.is_file():
                 with lock_path.open('r') as lock:
@@ -466,7 +538,8 @@ class Updater:
                 status['blockers'].append('Root-owned authentication bundle needs separate interactive approval.')
         except (UpdateError, OSError, ValueError) as error:
             status['blockers'].append(str(error))
-        changed = set(status['incoming_changes'] + status['local_changes'])
+        incoming = status['incoming_changes'] + ['atelier/' + name for name in status['atelier_incoming_changes']]
+        changed = set(incoming + status['local_changes'] + ['atelier/' + name for name in status['atelier_local_changes']])
         completions = {}
         try:
             if status['machine']:
@@ -476,9 +549,9 @@ class Updater:
             status['can_update'] = False
         completed_prefixes = []
         for action, spec in SETUP_ACTIONS.items():
-            prefixes = spec['prefixes']
+            prefixes = spec['prefixes'] + (('atelier/ai/', 'atelier/install.sh') if action == 'setup-ai' else ())
             paths = sorted(path for path in changed if path.startswith(prefixes))
-            ready = not any(path == 'setup.sh' or path.startswith(prefixes) for path in status['incoming_changes'])
+            ready = status['last_verified_checked'] and not any(path == 'setup.sh' or path.startswith(prefixes) for path in incoming)
             receipt = completions.get(action)
             completed = bool(receipt and ready and receipt['digest'] == self.setup_source_digest(action))
             pending = not completed and bool(paths or receipt)
@@ -494,13 +567,18 @@ class Updater:
         status['manual_review'] = sorted(path for path in changed
             if (path.startswith(MANUAL) or path.endswith('/fish_plugins'))
             and not path.startswith(tuple(completed_prefixes)))
-        status['verified_current_checkout'] = bool(status['last_verified_revision'] == revision and not status['blockers'])
+        status['verified_current_checkout'] = bool(status['last_verified_revision'] == revision
+            and status.get('atelier_last_verified_revision') == status.get('atelier_revision') and not status['blockers'])
         return status
 
     @staticmethod
     def show_status(status):
         print('READ ONLY: cached origin/main, not a live network check. No files or services changed.')
         print('Checkout revision: ' + status['checkout_revision'][:12])
+        if status.get('atelier_revision'):
+            print('Atelier checkout: ' + status['atelier_revision'][:12] + ', last verified: '
+                  + (status.get('atelier_last_verified_revision') or 'unknown')[:12]
+                  + f", {status.get('atelier_remote', {}).get('behind', 'unknown')} incoming")
         print('Last verified deployment: ' + (status['last_verified_revision'] or (
             'none recorded' if status['last_verified_checked'] else 'unknown (inspection blocked)')))
         print('Linked files can reload before deployment is verified; these revisions are not interchangeable.')
@@ -510,6 +588,8 @@ class Updater:
         print('Refresh pending: ' + (' '.join(status['refresh']) or 'none identified'))
         for path in status['incoming_changes']:
             print('  Cached incoming change: ' + path)
+        for path in status['atelier_incoming_changes']:
+            print('  Cached Atelier change: ' + path)
         for step in status['manual_steps']:
             print(f"Manual step after pulling, review first: {step['command']} ({step['reason']})")
         for path in status['manual_review']:
@@ -550,6 +630,11 @@ class Updater:
         if audit.counts['DRIFT'] or audit.blocking_unknown:
             raise UpdateError('Audit needs attention. No success revision was recorded; rerun after resolving it.')
 
+    def verify_sources(self, plan, when):
+        if (self.git('rev-parse', 'HEAD') != plan['revision'] or self.git('status', '--porcelain', '--untracked-files=no')
+                or self.atelier_revision() != plan['atelier_revision']):
+            raise UpdateError(f'Checkout changed {when}. Rerun; no success revision recorded.')
+
     def apply(self, plan):
         checks = dict(configuration='not-tested', installed_scope='not-tested',
                       hyprland_runtime='not-tested', quickshell='not-tested',
@@ -557,8 +642,7 @@ class Updater:
         if self.non_interactive and (plan['missing'] or plan['access']):
             raise UpdateError('Non-interactive update needs new dependencies or a privileged authentication refresh. '
                               'Run ./update.sh interactively to review/approve it. No success revision recorded.')
-        if self.git('rev-parse', 'HEAD') != plan['revision'] or self.git('status', '--porcelain', '--untracked-files=no'):
-            raise UpdateError('Checkout changed after planning. Rerun; no configuration was applied.')
+        self.verify_sources(plan, 'after planning')
         self.simulate_stow(plan['stow'])
         if plan['missing']:
             helper = next((name for name in ('paru', 'yay') if shutil.which(name)), None)
@@ -571,7 +655,8 @@ class Updater:
             self.run(['stow', '--restow', '--no-folding', '--ignore=' + STOW_IGNORE,
                       '--dir', self.root, '--target', self.home, *plan['stow']])
         if 'quickshell' in plan['selected']:
-            self.run(['bash', str(self.root / 'install-atelier.sh'), '--machine', plan['machine'], 'shell'])
+            self.run(['bash', str(self.root / 'install-atelier.sh'), '--machine', plan['machine'],
+                      '--revision', plan['atelier_revision'], 'shell'])
         if 'theme' in plan['selected']:
             self.run([sys.executable, '-B', 'scripts/apply_theme.py'])
         elif 'hyprland' in plan['selected']:
@@ -583,6 +668,9 @@ class Updater:
         if plan['access']:
             if not confirm('Refresh the listed root-owned UI/PAM/assets with sudo? Existing differing copies are backed up. Selection is unchanged.'):
                 raise UpdateError('Authentication refresh deferred. No success revision recorded; rerun when ready.')
+            self.verify_sources(plan, 'during authentication review')
+            if self.access_status(plan['pam_baseline']) != (True, plan['access']):
+                raise UpdateError('Authentication bundle changed during review. Review a new plan.')
             self.run(self.access_install_command())
         self.validate()
         checks['configuration'] = 'passed'
@@ -599,11 +687,12 @@ class Updater:
             checks['quickshell'] = 'passed'
         self.audit(plan)
         checks['installed_scope'] = 'passed'
-        if self.git('rev-parse', 'HEAD') != plan['revision'] or self.git('status', '--porcelain', '--untracked-files=no'):
-            raise UpdateError('Checkout changed during the update; no success revision recorded.')
+        self.verify_sources(plan, 'during the update')
         path = self.state_path(plan['machine'])
         data = dict(version=1, machine=plan['machine'], checkout=str(self.root),
                     revision=plan['revision'], items=plan['items'],
+                    atelier_checkout=str(self.atelier_dir), atelier_revision=plan['atelier_revision'],
+                    access_verified=plan['staged'],
                     verified_at=datetime.now(timezone.utc).isoformat(), checks=checks)
         descriptor, temporary = tempfile.mkstemp(prefix='.update-', dir=path.parent)
         try:
@@ -667,13 +756,13 @@ class UpdateController:
             machine, _, _ = self.updater.preflight()
             with update_lock(self.updater.state_path(machine)):
                 try:
-                    self.updater.run(['git', 'fetch', 'origin'], capture=True, timeout=45)
+                    self.updater.fetch_origins(timeout=45)
                 except (UpdateError, subprocess.TimeoutExpired):
                     raise UpdateError('Could not fetch origin/main. Check network or Git authentication in a terminal. Nothing was installed or retried.') from None
             self.checked_at = datetime.now(timezone.utc).isoformat()
             from desktop_setup import SetupError
             from matrix_releases import ReleaseError
-            message = "Fetched origin/main. Nothing was installed."
+            message = "Fetched dotfiles and Atelier origin/main. Nothing was installed."
             try:
                 release = self.setup_manager.check_updates()
                 if release:
@@ -785,11 +874,14 @@ def main(argv=None):
         return 0
     with update_lock(updater.state_path(machine)):
         updater.validate()
-        if not args.non_interactive and not confirm('Fetch origin/main and fast-forward this checkout? Linked applications may automatically reload changed files.'):
+        if not args.non_interactive and not confirm('Fetch and fast-forward dotfiles and Atelier from origin/main? Linked applications may automatically reload changed files.'):
             raise UpdateError('Cancelled; checkout unchanged.')
         before = updater.git('rev-parse', 'HEAD')
-        updater.run(['git', 'fetch', 'origin'])
+        updater.fetch_origins()
         updater.preflight(args.machine)
+        updater.atelier_revision()
+        if updater.atelier_remote()['ahead']:
+            raise UpdateError('Atelier main is ahead of or diverged from origin/main. Resolve it manually.')
         # Reject ahead/diverged local branches, even though merge --ff-only would
         # otherwise accept an ahead branch as "already up to date".
         if updater.run(['git', 'merge-base', '--is-ancestor', 'HEAD', 'origin/main'], capture=True, allowed=(0, 1)).returncode:
@@ -799,6 +891,7 @@ def main(argv=None):
         changed = updater.git('diff', '--name-only', before, after).splitlines()
         if any(path in changed for path in ('update.sh', 'scripts/update_desktop.py', 'scripts/check_setup.py')):
             raise UpdateError('Updater code changed. Rerun ./update.sh to use the new implementation before applying configuration.')
+        updater.atelier_git('merge', '--ff-only', 'origin/main')
         machine, items, entries = updater.preflight(args.machine)
         plan = updater.plan(machine, items, entries)
         updater.show(plan)

@@ -10,7 +10,8 @@ desktop-shell toggle updates
 
 - Opening the panel or **Refresh** (`Alt+R`) audits installed state and
   reads cached repository metadata. It never fetches or applies changes.
-- **Check for updates** (`Alt+C`) explicitly fetches `origin` and checks
+- **Check for updates** (`Alt+C`) explicitly fetches `origin` for both dotfiles
+  and standalone Atelier, then checks
   Matrix Studio's package sources on machines where Matrix is selected. It never pulls,
   installs, deploys or writes a successful-deployment record. Git authentication
   is non-interactive and the fetch is bounded; failures are not retried.
@@ -125,6 +126,10 @@ cd ~/dotfiles
 `--status` distinguishes the checkout revision from the last **verified**
 deployment. Linked files can auto-reload after a pull, before setup and audits
 have completed. The status command never calls that a verified deployment.
+The report tracks each repository separately. `atelier_revision`,
+`atelier_last_verified_revision` and `atelier_remote` describe the standalone
+checkout. Its local and incoming file lists are separate from the dotfiles lists.
+An incoming Atelier commit alone makes **Review update…** available.
 It reads cached `origin/main` metadata only, does not fetch, and reports local
 edits or profile conflicts as blockers without changing them.
 AI runtime and Thunar setup changes include explicit manual setup commands.
@@ -141,8 +146,11 @@ outside a graphical session are recorded as `not-tested`, not passed.
 Hardware/authentication checks remain manual. See [testing.md](testing.md) for
 the regression suite and its coverage limits.
 
-`upall` now calls `update.sh` after its repository/AUR/Flatpak updates, before
-refreshing Cachy-Update. It passes `--non-interactive`, skipping routine confirmations
+`upall` runs **dotfiles + Atelier** as one stage after repository/AUR/Flatpak
+updates, before refreshing Cachy-Update. `update.sh` checks both origins even
+when dotfiles has no incoming commits. Fish passes `ATELIER_DIR` (default
+`~/code/atelier`) and keeps the combined log in `dotfiles.log`.
+It passes `--non-interactive`, skipping routine confirmations
 and disabling subprocess stdin and Git/SSH authentication prompts. If new
 dependencies or a root-owned authentication refresh are required, it stops with
 instructions to run `./update.sh` interactively; it never grants unattended
@@ -248,6 +256,13 @@ fish --no-config ~/.config/upall/custom.fish
 - Fetches only after approval, then allows only a fast-forward to `origin/main`.
   Ahead/diverged local branches stop for manual resolution. Pulling linked files
   can itself trigger application auto-reloads; the confirmation says so.
+- Standalone Atelier must already be checked out at `~/code/atelier` or
+  `$ATELIER_DIR`, on clean `main` tracking `origin/main`. For an older desktop
+  without this checkout, run `./install-atelier.sh --ensure-checkout` first.
+  Independent changes to either repository trigger a new plan. The installer
+  receives the reviewed Atelier commit via `--revision` and skips its own pull.
+  The two fast-forwards are separate operations. If one succeeds and a later
+  step stops, resolve the blocker and rerun.
 - `--check` and `--dry-run` do not fetch, install, reload, acquire an update lock,
   or write a success record. They describe **the current checkout**, not unseen
   remote changes; the displayed origin status is cached. They run read-only
@@ -258,7 +273,10 @@ fish --no-config ~/.config/upall/custom.fish
 
 The installed scope is detected from owned links: Hyprland, Quickshell, Ghostty,
 Fish, backgrounds, avatars, Zed, OpenCode, and the shared theme. Only items already
-installed are refreshed. The first successful run reconciles these once. Later
+installed are refreshed. The first successful run reconciles these once.
+A legacy record without an Atelier revision triggers one shell reconciliation.
+Changes under Atelier's `ai/` or to `install.sh` also invalidate the AI setup
+receipt. The installed runtime is audited separately. Later
 runs select changes since this checkout/machine's last successful revision.
 Package requirements are read from the existing `setup.sh` registry on every run;
 `pacman -T` respects providers and version constraints. Missing requirements use
@@ -287,7 +305,11 @@ differ, it lists destinations and asks **separately** before using sudo to stage
 the bundle with `install_access.py --account ...`. Differing existing files are
 backed up by that installer. Unknown/local PAM modifications are refused rather
 than silently overwritten; a repository PAM change can be staged only when the
-installed policy matches the previous successful revision.
+installed policy matches the last verified **Atelier** commit for the same
+checkout and machine, with Access included in the passing audit. A legacy record
+or an audit without Access cannot authorize replacement of a differing policy.
+The updater checks the sources and destinations again after approval. Changes
+to the greetd PAM route require manual review outside routine deployment.
 
 This never selects a locker/greeter, reruns authentication enrollment, restarts
 greetd, unlocks, logs out, or reboots. The existing installer refuses installation

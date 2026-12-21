@@ -242,16 +242,18 @@ class SetupManager:
                                      detail='Cannot determine whether this retired package is installed.'))
         counts = dict(Counter(row['state'] for row in findings))
         native_refresh = []
+        native_revision = None
         if any(entry['id'] in ('access', 'greetd') for entry in manual) and (self.system / 'etc/atelier/access').is_dir():
             updater = Updater(root=self.root, home=self.home, system=self.system, hostname=self.hostname)
             try:
-                _, native_refresh = updater.access_status(updater.baseline(machine))
+                native_revision = updater.atelier_revision()
+                _, native_refresh = updater.access_status(updater.access_baseline(updater.deployment(machine)))
             except (UpdateError, OSError) as error:
                 manual.append(dict(id='authentication-policy', reason=str(error)))
         return dict(machine=machine, profile=str(self.local_profile), required=required,
                     components=components, findings=findings, counts=counts, repair_items=repairs,
                     retired_installed=list(dict.fromkeys(retired)), manual=manual,
-                    native_refresh=native_refresh,
+                    native_refresh=native_refresh, native_revision=native_revision,
                     matrix_update=matrix_update,
                     healthy=not counts.get('DRIFT', 0) and not counts.get('UNKNOWN', 0),
                     checked_at=datetime.now(timezone.utc).isoformat())
@@ -359,7 +361,9 @@ class SetupManager:
                     raise SetupError('Sources or preferences changed. Authentication files were not refreshed.')
                 updater = Updater(root=self.root, home=self.home, system=self.system, hostname=self.hostname)
                 try:
-                    _, current = updater.access_status(updater.baseline(machine))
+                    if updater.atelier_revision() != report['native_revision']:
+                        raise SetupError('Atelier changed after review. Review a new plan.')
+                    _, current = updater.access_status(updater.access_baseline(updater.deployment(machine)))
                 except UpdateError as error:
                     raise SetupError(str(error)) from None
                 if set(current) != set(report['native_refresh']):

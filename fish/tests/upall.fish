@@ -225,7 +225,7 @@ set -g test_pending good
 upall >"$test_state/desktop-failure.log" 2>&1
 set -g desktop_status $status
 assert 'test $desktop_status -eq 1' 'desktop updater failure must propagate'
-assert 'grep -q "Updates finished with failures: dotfiles" "$test_state/desktop-failure.log"' 'desktop failure should be named'
+assert 'grep -qF "Updates finished with failures: dotfiles + Atelier" "$test_state/desktop-failure.log"' 'desktop failure should name both checkouts'
 assert 'grep -q "DRIFT.*missing sender capability" "$test_state/desktop-failure.log"' 'desktop diagnostics should be visible without opening a log'
 
 for failure in repo-failure repo-retry-failure flatpak-failure
@@ -235,7 +235,7 @@ for failure in repo-failure repo-retry-failure flatpak-failure
     set -g test_result $status
     assert 'test $test_result -eq 1' 'package failures must fail the run'
     assert 'not set -q test_desktop_called' 'package failures must skip desktop deployment'
-    assert 'grep -q "SKIP  dotfiles" "$test_state/$test_case.log"' 'skipped stages must appear in the summary'
+    assert 'grep -qF "SKIP  dotfiles + Atelier" "$test_state/$test_case.log"' 'package failure skips both checkouts'
 end
 assert 'grep -q "retry download failed" "$test_state/repo-retry-failure.log"' 'repository retry diagnostics must use the retry log'
 assert 'grep -q "Flatpak remote unavailable" "$test_state/flatpak-failure.log"' 'Flatpak errors must be visible'
@@ -249,6 +249,8 @@ assert 'grep -q "noisy Flatpak success fixture" "$__upall_run_dir/flatpak.log"' 
 assert 'grep -q "repository transaction success fixture" "$__upall_run_dir/repository.log"' 'successful package transcript must remain available'
 assert 'test (stat -c %a "$__upall_run_dir") = 700' 'run logs must be private'
 assert 'grep -q "OK    repository" "$test_state/quiet-success.log"' 'successful stages must be named'
+assert 'grep -qF "OK    dotfiles + Atelier" "$test_state/quiet-success.log"' 'successful desktop deployment names both checkouts'
+assert 'test -f "$__upall_run_dir/dotfiles.log"' 'keep the existing desktop log path'
 assert 'not grep -q "WARN.*AUR" "$test_state/quiet-success.log"' 'deferred state must not leak between runs'
 
 # Optional machine-local scripts run independently, without sourcing shell state.
@@ -298,14 +300,18 @@ set -gx XDG_CONFIG_HOME "$test_state/config with spaces"
 
 # Exercise the actual helper only against a disposable fake updater.
 mkdir -p "$test_state/checkout"
-printf '#!/bin/sh\nprintf "%%s\\n" "desktop-fixture $*"\nexit 7\n' >"$test_state/checkout/update.sh"
+printf '#!/bin/sh\nprintf "%%s\\n" "desktop-fixture $*" "$ATELIER_DIR"\nexit 7\n' >"$test_state/checkout/update.sh"
 chmod +x "$test_state/checkout/update.sh"
 set -gx DOTFILES_DIR "$test_state/checkout"
+set -gu ATELIER_DIR "$test_state/standalone Atelier"
+mkdir -p "$ATELIER_DIR"
 __upall_real_desktop_update >"$test_state/desktop-helper.log"
 set -g helper_status $status
 assert 'test $helper_status -eq 7' 'helper should preserve updater exit status'
 assert 'grep -q desktop-fixture "$test_state/desktop-helper.log"' 'helper should run chosen checkout as normal user'
 assert 'grep -q -- --non-interactive "$test_state/desktop-helper.log"' 'upall must disable updater prompts'
+assert 'grep -qxF "$ATELIER_DIR" "$test_state/desktop-helper.log"' 'forward a Fish-local Atelier checkout override'
+set -e ATELIER_DIR
 set -e DOTFILES_DIR
 
 mkdir -p "$test_state/checkout/fish/.config/fish/functions"
@@ -315,5 +321,6 @@ __upall_desktop_update >"$test_state/desktop-discovery.log"
 set -g discovery_status $status
 assert 'test $discovery_status -eq 7' 'helper should discover checkout from its own definition without an override'
 assert 'grep -q desktop-fixture "$test_state/desktop-discovery.log"' 'discovered updater should execute'
+assert 'grep -qxF "$HOME/code/atelier" "$test_state/desktop-discovery.log"' 'default to the standalone Atelier checkout'
 
 rm -rf "$test_state"

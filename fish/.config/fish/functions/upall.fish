@@ -1,4 +1,4 @@
-function upall --description 'Update packages, desktop configuration, and optional machine-local software'
+function upall --description 'Update packages, dotfiles, Atelier, and optional machine-local software'
     set -l failed
     set -g __upall_deferred
     set -e __upall_aur_empty
@@ -37,13 +37,13 @@ function upall --description 'Update packages, desktop configuration, and option
     __upall_stage flatpak flatpak update -y
     or set -a failed flatpak
 
+    set -l desktop 'dotfiles + Atelier'
     if test (count $failed) -eq 0
-        # Normal-user process without prompts. Never route a
-        # checkout-owned script through the privileged package-update gate.
-        __upall_stage dotfiles __upall_desktop_update
-        or set -a failed dotfiles
+        # One normal-user updater owns both checkouts and the deployment record.
+        __upall_stage "$desktop" __upall_desktop_update
+        or set -a failed "$desktop"
     else
-        set -a __upall_results "SKIP  dotfiles: package updates failed"
+        set -a __upall_results "SKIP  $desktop: package updates failed"
     end
 
     set -l config_home "$XDG_CONFIG_HOME"
@@ -90,6 +90,7 @@ function __upall_stage --description 'Capture one stage and include its outcome 
     set -l label $argv[1]
     set -e argv[1]
     set -l log "$__upall_run_dir/$label.log"
+    test "$label" = 'dotfiles + Atelier'; and set log "$__upall_run_dir/dotfiles.log"
     printf '  Running %s...\n' "$label"
     # Run in this shell so deferred packages and test instrumentation survive.
     $argv >"$log" 2>&1
@@ -128,7 +129,7 @@ function __upall_custom_update --description 'Run an optional machine-local Fish
     command fish --no-config -- "$updater"
 end
 
-function __upall_desktop_update --description 'Run the routine updater from this dotfiles checkout'
+function __upall_desktop_update --description 'Update dotfiles and standalone Atelier together'
     set -l root "$DOTFILES_DIR"
     if test -z "$root"
         set -l definition (path resolve -- (status filename))
@@ -138,6 +139,10 @@ function __upall_desktop_update --description 'Run the routine updater from this
         echo "upall: routine updater not found at $root/update.sh; set DOTFILES_DIR to your checkout." >&2
         return 1
     end
+    set -l atelier "$ATELIER_DIR"
+    test -n "$atelier"; or set atelier "$HOME/code/atelier"
+    set -lx ATELIER_DIR (path resolve -- "$atelier")
+    or return 1
     "$root/update.sh" --non-interactive
 end
 

@@ -116,6 +116,13 @@ class AtelierIntegrationTest(unittest.TestCase):
             self.assertEqual(cfg['wallpaper']['hyprpaperConfig'], '~/.config/hypr/hyprpaper-oki-mecha.conf')
             self.assertEqual(cfg['providers']['updates'], str((ROOT / 'scripts/atelier_update_provider.py').resolve()))
             self.assertEqual(cfg['providers']['health'], str((ROOT / 'scripts/atelier_health_provider.py').resolve()))
+            revision = subprocess.check_output(['git', '-C', atelier_dir, 'rev-parse', 'HEAD'], text=True).strip()
+            trace = work / 'git-trace'
+            for requested, success in ((revision, True), ('0' * 40, False)):
+                result = subprocess.run([str(ROOT / 'install-atelier.sh'), '--revision', requested, '--dry-run', 'shell'],
+                                        cwd=ROOT, env=dict(env, GIT_TRACE=str(trace)), capture_output=True, text=True)
+                self.assertEqual(result.returncode == 0, success, result.stdout + result.stderr)
+            self.assertNotRegex(trace.read_text(), r'git (pull|fetch|merge)\b')
 
     def test_second_machine_migration_handles_live_and_dangling_dotfiles_links_and_preserves_dirty_checkout(self):
         with tempfile.TemporaryDirectory(prefix='atelier-migrate-') as td:

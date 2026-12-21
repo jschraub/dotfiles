@@ -116,6 +116,18 @@ class DesktopUpdateTest(unittest.TestCase):
         self.git('remote', 'add', 'origin', str(self.remote))
         self.git('fetch', 'origin')
         self.git('branch', '--set-upstream-to=origin/main')
+        self.agit('init', '-b', 'main')
+        self.agit('config', 'user.email', 'fixture@example.invalid')
+        self.agit('config', 'user.name', 'Fixture')
+        self.agit('add', '.')
+        self.agit('commit', '-m', 'standalone')
+        self.agit('clone', '--bare', '.', str(self.base / 'atelier.git'))
+        self.agit('remote', 'add', 'origin', str(self.base / 'atelier.git'))
+        self.agit('fetch', 'origin')
+        self.agit('branch', '--set-upstream-to=origin/main')
+
+    def agit(self, *args):
+        return self.git('-C', str(self.atelier), *args)
 
     def git(self, *args):
         return subprocess.run(['git', *args], cwd=self.root, check=True, capture_output=True, text=True).stdout.strip()
@@ -133,7 +145,8 @@ class DesktopUpdateTest(unittest.TestCase):
         path = self.updater.state_path('mini-mecha')
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps(dict(machine='mini-mecha', checkout=str(self.root),
-                                        revision=self.git('rev-parse', 'HEAD'), items=list(update.ANCHORS))))
+                                        revision=self.git('rev-parse', 'HEAD'), items=list(update.ANCHORS),
+                                        atelier_checkout=str(self.atelier), atelier_revision=self.agit('rev-parse', 'HEAD'))))
         return path
 
     def remote_commit(self, relative, text):
@@ -641,6 +654,140 @@ class DesktopUpdateTest(unittest.TestCase):
             with self.assertRaisesRegex(update.UpdateError, 'Another updater'):
                 with update.update_lock(path):
                     self.fail('lock should not be acquired')
+
+    def publish_atelier_change(self):
+        publisher = self.base / 'atelier-publisher'
+        self.agit('clone', str(self.base / 'atelier.git'), str(publisher))
+        (publisher / 'shell/new.qml').write_text('fixture')
+        self.git('-C', str(publisher), 'add', '.')
+        self.git('-C', str(publisher), '-c', 'user.name=Fixture', '-c', 'user.email=f@example.invalid',
+                 'commit', '-m', 'standalone change')
+        self.git('-C', str(publisher), 'push', 'origin', 'main')
+        return self.git('-C', str(publisher), 'rev-parse', 'HEAD')
+
+    @unittest.skipUnless(shutil.which('fish'), 'Fish unavailable')
+    def test_upall_desktop_stage_fetches_atelier_even_when_dotfiles_is_current(self):
+        revision = self.publish_atelier_change()
+        # Run the actual Fish handoff and updater planner. Only fixture Git
+        # commands execute. Stow, package, audit and runtime calls are recorded.
+        wrapper = self.root / 'update.sh'
+        wrapper.write_text(f'''#!{sys.executable} -B
+from pathlib import Path
+import sys
+sys.path.insert(0, {str(ROOT / 'tests')!r})
+from test_desktop_update import RecordedUpdater, update
+root = Path(__file__).parent
+fixture = RecordedUpdater(root, root.parent / 'home', root.parent / 'system', hostname='mini-mecha')
+update.Updater = lambda: fixture
+assert sys.argv[1:] == ['--non-interactive']
+raise SystemExit(update.main())
+''')
+        wrapper.chmod(0o700)
+        self.commit('fixture updater entry point')
+        self.git('push', 'origin', 'main')
+        path = self.seed_state()
+        dotfiles = self.git('rev-parse', 'HEAD')
+        fn = ROOT / 'fish/.config/fish/functions/upall.fish'
+        result = subprocess.run(['fish', '--no-config', '-c', 'source "$argv[1]"; __upall_desktop_update', str(fn)],
+                                env=dict(os.environ, DOTFILES_DIR=str(self.root)), capture_output=True, text=True,
+                                stdin=subprocess.DEVNULL, timeout=15)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        state = json.loads(path.read_text())
+        self.assertEqual(state['revision'], dotfiles)
+        self.assertEqual(state['atelier_revision'], revision)
+        self.assertEqual(self.agit('rev-parse', 'HEAD'), revision)
+
+    def test_standalone_only_update_checks_both_origins_and_pins_the_reviewed_revision(self):
+        path = self.seed_state()
+        self.publish_atelier_change()
+        before = self.agit('rev-parse', 'HEAD')
+        status = update.UpdateController(self.updater).handle('check')['status']
+        self.assertEqual(status['atelier_remote']['behind'], 1)
+        self.assertEqual(self.agit('rev-parse', 'HEAD'), before)
+        self.assertEqual(self.invoke(), 0)
+        after = self.agit('rev-parse', 'HEAD')
+        self.assertNotEqual(before, after)
+        self.assertEqual(json.loads(path.read_text())['atelier_revision'], after)
+        self.assertTrue(any('--revision' in cmd and after in cmd for cmd in self.updater.commands))
+        self.assertTrue(self.updater.status()['verified_current_checkout'])
+
+    def test_atelier_runtime_changes_invalidate_only_ai_completion(self):
+        self.run_setup_terminal('setup-ai')
+        (self.atelier / 'ai').mkdir()
+        (self.atelier / 'ai/client.mjs').write_text('fixture')
+        self.agit('add', 'ai')
+        self.agit('commit', '-m', 'runtime')
+        self.agit('push', 'origin', 'main')
+        status = self.updater.status()
+        self.assertEqual(status['atelier_local_changes'], ['ai/client.mjs'])
+        self.assertEqual([step['id'] for step in status['manual_steps']], ['setup-ai'])
+        self.assertEqual(status['refresh'], ['quickshell'])
+
+    def test_ignored_atelier_deployment_file_blocks_without_removing_it(self):
+        (self.atelier / '.git/info/exclude').write_text('*.private\n')
+        local = self.atelier / 'shell/fixture.private'
+        local.write_text('fixture')
+        self.assertFalse(self.updater.status()['can_update'])
+        with self.assertRaisesRegex(update.UpdateError, 'Untracked files in Atelier'):
+            self.invoke()
+        self.assertTrue(local.exists())
+
+    def test_atelier_ahead_blocks_both_merges(self):
+        path = self.seed_state()
+        before = path.read_bytes()
+        self.agit('commit', '--allow-empty', '-m', 'unpublished')
+        self.assertFalse(self.updater.status()['can_update'])
+        with self.assertRaisesRegex(update.UpdateError, 'Atelier main is ahead'):
+            self.invoke()
+        self.assertFalse(any('merge' in cmd for cmd in self.updater.commands))
+        self.assertEqual(path.read_bytes(), before)
+
+    def test_unrelated_or_invalid_atelier_baseline_blocks_verification(self):
+        path = self.seed_state()
+        state = json.loads(path.read_text())
+        for invalid in ({'atelier_revision': state['revision']}, {'atelier_checkout': '/other'},
+                        {'atelier_revision': 'HEAD'}, {'checks': None}):
+            path.write_text(json.dumps(state | invalid))
+            with self.assertRaisesRegex(update.UpdateError, 'Invalid/unrelated'):
+                self.plan()
+            self.assertEqual(json.loads(path.read_text()), state | invalid)
+
+    def test_pam_refresh_requires_verified_access_at_previous_atelier_revision(self):
+        self.stage_access()
+        path = self.seed_state()
+        old = path.read_text()
+        self.updater.apply(self.plan())
+        verified = path.read_text()
+        source = self.atelier / 'access/auth-setup/pam/atelier-lock'
+        source.write_text('# revised policy\n')
+        self.agit('commit', '-am', 'new policy')
+        self.agit('push', 'origin', 'main')
+        self.assertEqual(self.plan()['access'], ['/etc/pam.d/atelier-lock'])
+        self.assertFalse(self.updater.status()['verified_current_checkout'])
+        path.write_text(old)
+        with self.assertRaisesRegex(update.UpdateError, 'PAM policy differs'):
+            self.plan()
+        path.write_text(verified)
+        plan = self.plan()
+        (self.system / 'etc/pam.d/atelier-lock').write_text('local policy\n')
+        with patch.object(update, 'confirm', return_value=True), self.assertRaisesRegex(update.UpdateError, 'PAM policy differs'):
+            self.updater.apply(plan)
+        self.assertEqual(path.read_text(), verified)
+        self.assertFalse(any(cmd[0] == 'sudo' for cmd in self.updater.commands))
+
+    def test_legacy_record_needs_reconciliation_and_dirty_atelier_blocks_apply(self):
+        path = self.seed_state()
+        state = json.loads(path.read_text())
+        del state['atelier_revision'], state['atelier_checkout']
+        path.write_text(json.dumps(state))
+        plan = self.plan()
+        self.assertIn('quickshell', plan['selected'])
+        self.assertFalse(self.updater.status()['verified_current_checkout'])
+        (self.atelier / 'shell/local.qml').write_text('local')
+        with self.assertRaises(update.UpdateError):
+            self.updater.apply(plan)
+        self.assertFalse(self.updater.status()['can_update'])
+        self.assertEqual(json.loads(path.read_text()), state)
 
     def test_local_pam_customizations_are_never_automatically_replaced(self):
         self.stage_access()

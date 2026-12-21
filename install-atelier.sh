@@ -16,6 +16,7 @@
 #   ./install-atelier.sh ai                  # ensure checkout + install Atelier AI bridge
 #   ./install-atelier.sh access              # ensure checkout + run Atelier Access wizard
 #   ./install-atelier.sh --ensure-checkout   # clone/ff-pull checkout only
+#   ./install-atelier.sh --revision COMMIT shell  # install reviewed clean HEAD without fetching
 #   ./install-atelier.sh --dry-run [target]  # preview actions without modifying $HOME
 #
 set -euo pipefail
@@ -27,6 +28,7 @@ DRY_RUN=0
 ENSURE_ONLY=0
 TARGET="shell"
 MACHINE="${HYPR_MACHINE:-}"
+REVISION=""
 
 info()  { printf '\033[1;34m::\033[0m %s\n' "$*"; }
 warn()  { printf '\033[1;33m::\033[0m %s\n' "$*"; }
@@ -37,6 +39,9 @@ while [[ $# -gt 0 ]]; do
     case "$1" in
         --dry-run) DRY_RUN=1; shift ;;
         --ensure-checkout) ENSURE_ONLY=1; shift ;;
+        --revision)
+            [[ $# -ge 2 && ${2:-} =~ ^[0-9a-f]{40}$ ]] || error "--revision requires a full Git commit"
+            REVISION="$2"; shift 2 ;;
         --machine)
             [[ $# -ge 2 ]] || error "--machine requires a value"
             MACHINE="$2"; shift 2 ;;
@@ -112,7 +117,13 @@ link(Path(sys.argv[2]), Path(sys.argv[3]))
 ' "$SCRIPT_DIR" "$src" "$dst"
 }
 
-sync_checkout
+if [[ -n "$REVISION" ]]; then
+    [[ "$(git -C "$ATELIER_DIR" rev-parse HEAD)" == "$REVISION" ]] || error "Atelier changed after review"
+    changes="$(git -C "$ATELIER_DIR" status --porcelain --untracked-files=normal)" || error "Cannot inspect Atelier"
+    [[ -z "$changes" ]] || error "Atelier has local changes"
+else
+    sync_checkout
+fi
 [[ $ENSURE_ONLY -eq 1 ]] && exit 0
 
 if [[ $DRY_RUN -eq 1 && ! -x "$ATELIER_DIR/install.sh" ]]; then
