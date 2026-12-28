@@ -691,6 +691,28 @@ class DesktopUpdateTest(unittest.TestCase):
         installation.install()
         return installation, source
 
+    @unittest.skipUnless(os.access('/usr/lib/qt6/bin/qmlformat', os.X_OK), 'Qt 6 qmlformat unavailable')
+    def test_plugins_prefer_qt6_and_reject_invalid_panel(self):
+        tools = self.base / 'qt5'
+        tools.mkdir()
+        formatter = tools / 'qmlformat'
+        formatter.write_text('#!/bin/sh\nexit 1\n')
+        formatter.chmod(0o755)
+        with patch.dict(os.environ, PATH=f'{tools}:{os.environ["PATH"]}'):
+            installation, _ = self.install_plugins()
+            (installation.repo / 'weather/Panel.qml').write_text('import QtQuick\nItem {')
+            with self.assertRaisesRegex(update.PluginError, 'weather.*qmlformat'):
+                installation.validate_files()
+
+    def test_plugin_formatter_fallback_checks_qt_version(self):
+        import atelier_plugins
+        with (patch.object(os, 'access', return_value=False),
+              patch.object(shutil, 'which', side_effect=lambda name: '/usr/bin/qmlformat' if name == 'qmlformat' else None),
+              patch.object(subprocess, 'run') as run):
+            for version, expected in [(b'5.15.18', None), (b'6.12.1', '/usr/bin/qmlformat')]:
+                run.return_value = subprocess.CompletedProcess([], 0, b'qmlformat ' + version, b'')
+                self.assertEqual(atelier_plugins.qt6_formatter(), expected)
+
     def test_plugin_only_update_records_verified_revision_and_preserves_settings(self):
         installation, source = self.install_plugins()
         path = self.seed_state()

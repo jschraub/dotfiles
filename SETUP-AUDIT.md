@@ -25,7 +25,9 @@ Arch's `pacman`. Missing query tools or inaccessible files are reported explicit
 
 The optional `plugins` item joins the default audit after `./setup.sh plugins`.
 It checks the expected checkout, cached upstream, installed host links, manifests,
-executable permissions, Python syntax and QML syntax when `qmlformat` is available.
+executable permissions, Python syntax and QML syntax when Qt 6 `qmlformat` is
+available. The validator prefers `/usr/lib/qt6/bin/qmlformat` over tools on
+`PATH` because Qt 5 cannot parse all of Atelier's QML.
 It never launches a plugin. Missing weather coordinates or a missing Codex CLI
 for an enabled quota widget are reported as `UNKNOWN` and do not block the
 desktop deployment record. `--check-codex` explicitly permits the CLI to inspect

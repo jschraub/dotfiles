@@ -18,6 +18,19 @@ class PluginError(ValueError):
     pass
 
 
+def qt6_formatter():
+    # On Arch an unqualified /usr/bin/qmlformat can belong to Qt 5.
+    native = '/usr/lib/qt6/bin/qmlformat'
+    if os.access(native, os.X_OK):
+        return native
+    candidate = shutil.which('qmlformat6') or shutil.which('qmlformat')
+    if candidate:
+        version = subprocess.run([candidate, '--version'], capture_output=True, timeout=5)
+        if version.returncode == 0 and (version.stdout + version.stderr).strip().startswith(b'qmlformat 6.'):
+            return candidate
+    return None
+
+
 def atomic_write(path, value):
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, name = tempfile.mkstemp(dir=path.parent, prefix='.plugins-')
@@ -152,6 +165,10 @@ class PluginInstall:
             raise PluginError('Invalid Atelier configuration or plugin list. Review config.json locally.') from None
 
     def validate_files(self, tree=None):
+        try:
+            formatter = qt6_formatter()
+        except (OSError, subprocess.SubprocessError):
+            raise PluginError('Could not check the qmlformat version. Check Qt 6 tools.') from None
         for name in WIDGETS:
             folder = (tree or self.repo) / name
             try:
@@ -178,10 +195,13 @@ class PluginInstall:
                     if not os.access(provider, os.X_OK) or not panel.read_text().strip():
                         raise ValueError()
                     ast.parse(provider.read_text())
-                    formatter = shutil.which('qmlformat') or '/usr/lib/qt6/bin/qmlformat'
-                    if os.access(formatter, os.X_OK):
+                    if formatter:
                         subprocess.run([formatter, str(panel)], check=True, timeout=5,
                                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            except subprocess.CalledProcessError as error:
+                raise PluginError(f'Cannot validate {name}/Panel.qml: {formatter} exited {error.returncode}.') from None
+            except subprocess.TimeoutExpired:
+                raise PluginError(f'Cannot validate {name}/Panel.qml: {formatter} timed out.') from None
             except (OSError, ValueError, KeyError, TypeError, SyntaxError, subprocess.SubprocessError):
                 raise PluginError(f'Missing or broken {name} plugin. Review its manifest and installed files.') from None
 
