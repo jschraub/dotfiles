@@ -14,12 +14,22 @@ Run as your normal user, not with sudo:
 ./check-setup.sh --list
 ./check-setup.sh theme                 # shared palette + installed appearance
 ./check-setup.sh zed                   # editor package, launcher, theme and text/plain default
+./check-setup.sh plugins               # managed plugin files and local preferences
+./check-setup.sh plugins --check-codex # explicit, redacted Codex CLI login check
 ```
 
-The script is read-only: no installations, repairs, network requests, authentication
+The default audit is read-only: no installations, repairs, network requests, authentication
 prompts, credential lookups, service restarts, or sleep/lock actions. It does not
 print file contents or secrets. It requires Python 3 and Bash; package checks use
 Arch's `pacman`. Missing query tools or inaccessible files are reported explicitly.
+
+The optional `plugins` item joins the default audit after `./setup.sh plugins`.
+It checks the expected checkout, cached upstream, installed host links, manifests,
+executable permissions, Python syntax and QML syntax when `qmlformat` is available.
+It never launches a plugin. Missing weather coordinates or a missing Codex CLI
+for an enabled quota widget are reported as `UNKNOWN` and do not block the
+desktop deployment record. `--check-codex` explicitly permits the CLI to inspect
+login state. Its raw output is suppressed. See [plugin setup](docs/updates.md#optional-atelier-plugins).
 
 ## What is intended?
 

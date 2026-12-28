@@ -38,6 +38,11 @@ function upall --description 'Update packages, dotfiles, Atelier, and optional m
     or set -a failed flatpak
 
     set -l desktop 'dotfiles + Atelier'
+    set -l config_home "$XDG_CONFIG_HOME"
+    test -n "$config_home"; or set config_home "$HOME/.config"
+    if test -f "$config_home/dotfiles/atelier-plugins.json"
+        set desktop 'dotfiles + Atelier + plugins'
+    end
     if test (count $failed) -eq 0
         # One normal-user updater owns both checkouts and the deployment record.
         __upall_stage "$desktop" __upall_desktop_update
@@ -90,7 +95,7 @@ function __upall_stage --description 'Capture one stage and include its outcome 
     set -l label $argv[1]
     set -e argv[1]
     set -l log "$__upall_run_dir/$label.log"
-    test "$label" = 'dotfiles + Atelier'; and set log "$__upall_run_dir/dotfiles.log"
+    string match -q 'dotfiles + Atelier*' -- "$label"; and set log "$__upall_run_dir/dotfiles.log"
     printf '  Running %s...\n' "$label"
     # Run in this shell so deferred packages and test instrumentation survive.
     $argv >"$log" 2>&1

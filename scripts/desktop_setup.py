@@ -164,6 +164,7 @@ class SetupManager:
             'pam': config / 'hypr/hyprlock.conf',
             'upall': self.system / 'usr/local/libexec/upall-pacman',
             'casting': config / 'dotfiles/casting',
+            'plugins': self.local_profile.parent.parent / 'dotfiles/atelier-plugins.json',
             'cloudflare-skills': config / 'opencode/skills/cloudflare-skills',
             'mattpocock-skills': config / 'opencode/skills/mattpocock-skills',
             'tty': config / 'fish/tty.fish',

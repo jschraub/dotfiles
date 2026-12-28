@@ -665,9 +665,140 @@ class DesktopUpdateTest(unittest.TestCase):
         self.git('-C', str(publisher), 'push', 'origin', 'main')
         return self.git('-C', str(publisher), 'rev-parse', 'HEAD')
 
+    def install_plugins(self):
+        from atelier_plugins import PluginInstall
+        source = self.base / 'publisher'
+        source.mkdir()
+        self.git('-C', str(source), 'init', '-b', 'main')
+        for name in ('weather', 'codex-usage', 'keep-awake'):
+            folder = source / name
+            folder.mkdir()
+            manifest = dict(version=1, id=name, name=name)
+            if name == 'keep-awake':
+                manifest.update(binding='idle-inhibitor', active='ON', inactive='OFF')
+            else:
+                manifest.update(panel='Panel.qml', provider='read.py')
+                (folder / 'Panel.qml').write_text('import QtQuick\nItem {}')
+                (folder / 'read.py').write_text('#!/usr/bin/env python3\nraise RuntimeError()')
+                (folder / 'read.py').chmod(0o755)
+            (folder / 'plugin.json').write_text(json.dumps(manifest))
+        self.git('-C', str(source), 'add', '.')
+        self.git('-C', str(source), '-c', 'user.name=Test', '-c', 'user.email=test@example.invalid',
+                 'commit', '-m', 'plugins')
+        os.environ.update(ATELIER_PLUGINS_REPO=str(source), XDG_DATA_HOME=str(self.home / 'data'))
+        self.updater = RecordedUpdater(self.root, self.home, self.system, hostname='mini-mecha')
+        installation = PluginInstall(self.home)
+        installation.install()
+        return installation, source
+
+    def test_plugin_only_update_records_verified_revision_and_preserves_settings(self):
+        installation, source = self.install_plugins()
+        path = self.seed_state()
+        state = json.loads(installation.config.read_text())
+        self.assertEqual({p['id'] for p in state['plugins']}, {'weather', 'keep-awake'})
+        state['plugins'] = []
+        installation.config.write_text(json.dumps(state))
+        before = installation.config.read_bytes()
+        installation.install()
+        self.assertFalse(self.updater.status()['verified_current_checkout'])
+        self.updater.apply(self.plan())
+        old = json.loads(path.read_text())
+        (source / 'weather/Panel.qml').write_text('import QtQuick\nRectangle {}')
+        self.git('-C', str(source), '-c', 'user.name=Test', '-c', 'user.email=test@example.invalid',
+                 'commit', '-am', 'weather')
+        status = update.UpdateController(self.updater).handle('check')['status']
+        self.assertEqual(status['plugins_remote']['behind'], 1)
+        self.assertEqual(status['plugins_revision'], old['plugins_revision'])
+        self.assertEqual(self.invoke('--non-interactive'), 0)
+        new = json.loads(path.read_text())
+        self.assertEqual(new['plugins_revision'], self.git('-C', str(source), 'rev-parse', 'HEAD'))
+        self.assertEqual(new['atelier_revision'], old['atelier_revision'])
+        self.assertEqual(installation.config.read_bytes(), before)
+        self.assertTrue(self.updater.status()['verified_current_checkout'])
+
+    def test_plugin_edit_and_missing_installation_block_updates(self):
+        installation, _ = self.install_plugins()
+        path = self.seed_state()
+        self.updater.apply(self.plan())
+        before = path.read_bytes()
+        panel = installation.repo / 'weather/Panel.qml'
+        panel.write_text('local')
+        self.assertFalse(self.updater.status()['can_update'])
+        with self.assertRaises(update.UpdateError):
+            self.invoke('--non-interactive')
+        self.assertEqual(panel.read_text(), 'local')
+        installation.repo.rename(self.base / 'moved')
+        self.assertFalse(self.updater.status()['can_update'])
+        self.assertEqual(path.read_bytes(), before)
+
+    def test_invalid_incoming_plugin_is_not_deployed_or_recorded(self):
+        installation, source = self.install_plugins()
+        path = self.seed_state()
+        self.updater.apply(self.plan())
+        before = path.read_bytes()
+        head = installation.revision()
+        (source / 'weather/read.py').write_text('if incomplete')
+        self.git('-C', str(source), '-c', 'user.name=Test', '-c', 'user.email=test@example.invalid',
+                 'commit', '-am', 'broken provider')
+        with self.assertRaisesRegex(update.UpdateError, 'broken weather'):
+            self.invoke('--non-interactive')
+        self.assertEqual(installation.revision(), head)
+        self.assertEqual(path.read_bytes(), before)
+
+    def test_plugin_setup_preserves_local_settings_and_refuses_invalid_configuration(self):
+        installation, _ = self.install_plugins()
+        config = json.loads(installation.config.read_text())
+        config['plugins'][1]['settings'] = dict(latitude=0, longitude=0, unit='F')
+        config['wallpaper'] = dict(path='example')
+        original = json.dumps(config)
+        installation.config.write_text(original)
+        installation.install()
+        self.assertEqual(installation.config.read_text(), original)
+        findings = []
+        installation.audit(lambda *row: findings.append(row))
+        self.assertEqual({row[0] for row in findings}, {'OK'})
+        installation.config.write_text('{')
+        with self.assertRaisesRegex(update.PluginError, 'Invalid Atelier'):
+            installation.install()
+        self.assertEqual(installation.config.read_text(), '{')
+
+    def test_codex_login_check_is_explicit_and_redacted(self):
+        import atelier_plugins
+        installation, _ = self.install_plugins()
+        installation.config.write_text(json.dumps(dict(version=1, plugins=[dict(id='codex-usage')])))
+        with patch.object(atelier_plugins, 'codex_status') as login:
+            installation.audit(lambda *row: None)
+            login.assert_not_called()
+        with patch.object(shutil, 'which', return_value='/fixture/codex'), patch.object(subprocess, 'run') as run:
+            run.return_value = subprocess.CompletedProcess([], 0, b'', b'Logged in using ChatGPT\nPRIVATE')
+            state, message = atelier_plugins.codex_status()
+            self.assertEqual(run.call_args.args[0], ['codex', 'login', 'status'])
+            self.assertEqual(state, 'OK')
+            self.assertNotIn('PRIVATE', message)
+            run.return_value = subprocess.CompletedProcess([], 0, b'Logged in using an API key PRIVATE', b'')
+            self.assertEqual(atelier_plugins.codex_status()[0], 'UNKNOWN')
+
+    def test_plugin_record_must_match_history_and_audit_must_pass(self):
+        installation, _ = self.install_plugins()
+        path = self.seed_state()
+        before = path.read_bytes()
+        self.updater.audit_failure = True
+        with self.assertRaisesRegex(update.UpdateError, 'audit failed'):
+            self.updater.apply(self.plan())
+        self.assertEqual(path.read_bytes(), before)
+        state = json.loads(before)
+        state.update(plugins_revision=state['revision'], plugins_checkout=str(installation.repo))
+        path.write_text(json.dumps(state))
+        with self.assertRaisesRegex(update.UpdateError, 'Invalid/unrelated'):
+            self.plan()
+
     @unittest.skipUnless(shutil.which('fish'), 'Fish unavailable')
     def test_upall_desktop_stage_fetches_atelier_even_when_dotfiles_is_current(self):
         revision = self.publish_atelier_change()
+        installation, source = self.install_plugins()
+        (source / 'weather/Panel.qml').write_text('import QtQuick\nRectangle {}')
+        self.git('-C', str(source), '-c', 'user.name=Test', '-c', 'user.email=test@example.invalid',
+                 'commit', '-am', 'update plugin')
         # Run the actual Fish handoff and updater planner. Only fixture Git
         # commands execute. Stow, package, audit and runtime calls are recorded.
         wrapper = self.root / 'update.sh'
@@ -696,6 +827,8 @@ raise SystemExit(update.main())
         self.assertEqual(state['revision'], dotfiles)
         self.assertEqual(state['atelier_revision'], revision)
         self.assertEqual(self.agit('rev-parse', 'HEAD'), revision)
+        self.assertEqual(state['plugins_revision'], self.git('-C', str(source), 'rev-parse', 'HEAD'))
+        self.assertEqual(installation.revision(), state['plugins_revision'])
 
     def test_standalone_only_update_checks_both_origins_and_pins_the_reviewed_revision(self):
         path = self.seed_state()

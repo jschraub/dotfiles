@@ -251,6 +251,12 @@ assert 'test (stat -c %a "$__upall_run_dir") = 700' 'run logs must be private'
 assert 'grep -q "OK    repository" "$test_state/quiet-success.log"' 'successful stages must be named'
 assert 'grep -qF "OK    dotfiles + Atelier" "$test_state/quiet-success.log"' 'successful desktop deployment names both checkouts'
 assert 'test -f "$__upall_run_dir/dotfiles.log"' 'keep the existing desktop log path'
+mkdir -p "$XDG_CONFIG_HOME/dotfiles"
+touch "$XDG_CONFIG_HOME/dotfiles/atelier-plugins.json"
+upall >"$test_state/with-plugins.log" 2>&1
+assert 'grep -qF "OK    dotfiles + Atelier + plugins" "$test_state/with-plugins.log"' 'name installed plugins in the desktop stage'
+assert 'test -f "$__upall_run_dir/dotfiles.log"' 'plugin stage preserves the desktop log path'
+rm "$XDG_CONFIG_HOME/dotfiles/atelier-plugins.json"
 assert 'not grep -q "WARN.*AUR" "$test_state/quiet-success.log"' 'deferred state must not leak between runs'
 
 # Optional machine-local scripts run independently, without sourcing shell state.

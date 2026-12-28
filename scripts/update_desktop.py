@@ -19,6 +19,7 @@ import tempfile
 import time
 
 from check_setup import Audit, registry
+from atelier_plugins import PluginInstall, PluginError
 
 ACCESS_UI_FILES = (
     'Theme.qml', 'Label.qml', 'ActionButton.qml', 'SearchField.qml',
@@ -93,6 +94,15 @@ class Updater:
         self.system = system
         self.hostname = socket.gethostname() if hostname is None else hostname
         self.non_interactive = False
+        self.plugins = PluginInstall(self.home)
+
+    def plugins_revision(self):
+        if not self.plugins.managed:
+            return None
+        try:
+            return self.plugins.revision()
+        except PluginError as error:
+            raise UpdateError(str(error)) from None
 
     def run(self, argv, *, capture=False, allowed=(0,), timeout=None):
         environment = dict(os.environ, GIT_OPTIONAL_LOCKS='0')
@@ -141,8 +151,11 @@ class Updater:
 
     def fetch_origins(self, timeout=None):
         self.atelier_revision()
+        repos = [[], ['-C', self.atelier_dir]]
+        if self.plugins_revision():
+            repos.append(['-C', self.plugins.repo])
         deadline = time.monotonic() + timeout if timeout is not None else None
-        for repo in ([], ['-C', self.atelier_dir]):
+        for repo in repos:
             remaining = deadline - time.monotonic() if deadline is not None else None
             if remaining is not None and remaining <= 0:
                 raise UpdateError('Repository check timed out.')
@@ -332,6 +345,13 @@ class Updater:
                         or self.run(['git', '-C', self.atelier_dir, 'merge-base', '--is-ancestor', previous, 'HEAD'],
                                     capture=True, allowed=(0, 1)).returncode):
                     raise ValueError()
+            if 'plugins_revision' in state or 'plugins_checkout' in state:
+                previous = state['plugins_revision']
+                if (not self.plugins.managed or state['plugins_checkout'] != str(self.plugins.repo)
+                        or not re.fullmatch('[0-9a-f]{40}', previous)
+                        or self.run(['git', '-C', self.plugins.repo, 'merge-base', '--is-ancestor', previous, 'HEAD'],
+                                    capture=True, allowed=(0, 1)).returncode):
+                    raise ValueError()
             return state
         except (ValueError, KeyError, TypeError, UpdateError):
             raise UpdateError(f'Invalid/unrelated success record: {path}. Inspect it; it was not overwritten.') from None
@@ -444,6 +464,8 @@ class Updater:
         previous_items = record.get('items', [])
         atelier_revision = atelier_revision or self.atelier_revision()
         atelier_baseline = record.get('atelier_revision')
+        plugins_revision = self.plugins_revision()
+        plugins_baseline = record.get('plugins_revision')
         changes = self.git('diff', '--name-only', '-z', baseline, revision).split('\0') if baseline else []
         changes = [path for path in changes if path]
         selected = []
@@ -456,13 +478,16 @@ class Updater:
                 selected.append(item)
         pam_baseline = self.access_baseline(record)
         staged, access = self.access_status(pam_baseline)
-        missing = self.missing_packages(items, entries)
+        if plugins_revision and plugins_revision != plugins_baseline:
+            selected.append('plugins')
+        missing = self.missing_packages(items + (['plugins'] if plugins_revision else []), entries)
         manual = [path for path in changes if path.startswith(MANUAL) or path.endswith('/fish_plugins')]
         return dict(machine=machine, revision=revision, baseline=baseline, changes=changes,
                     items=items, selected=selected, stow=self.stow_packages(selected, entries, machine),
                     missing=missing, staged=staged, access=access, manual=manual,
                     atelier_migrate=atelier_migrate, atelier_revision=atelier_revision,
                     atelier_baseline=atelier_baseline, pam_baseline=pam_baseline,
+                    plugins_revision=plugins_revision, plugins_baseline=plugins_baseline,
                     last_verified_at=record.get('verified_at'), checks=record.get('checks', {}))
 
     def show(self, plan):
@@ -470,6 +495,8 @@ class Updater:
         ahead, behind = self.git('rev-list', '--left-right', '--count', 'HEAD...origin/main').split()
         print(f'Cached origin/main: {ahead} local-only, {behind} incoming commits')
         print(f"Atelier: {(plan['atelier_baseline'] or 'unverified')[:12]} → {plan['atelier_revision'][:12]}")
+        if plan['plugins_revision']:
+            print(f"Plugins: {(plan['plugins_baseline'] or 'unverified')[:12]} → {plan['plugins_revision'][:12]}")
         print('Baseline: ' + (plan['baseline'][:12] if plan['baseline'] else 'first update; reconcile installed configuration once'))
         if plan['baseline'] and plan['baseline'] != plan['revision']:
             print(self.git('log', '--oneline', plan['baseline'] + '..' + plan['revision']))
@@ -516,6 +543,12 @@ class Updater:
                 status['atelier_incoming_changes'] = self.atelier_git('diff', '--name-only', 'HEAD...origin/main').splitlines()
             plan = self.plan(machine, items, entries, atelier_revision=status['atelier_revision'])
             status.update(atelier_last_verified_revision=plan['atelier_baseline'])
+            if plan['plugins_revision']:
+                status.update(plugins_revision=plan['plugins_revision'],
+                              plugins_last_verified_revision=plan['plugins_baseline'],
+                              plugins_remote=self.plugins.remote())
+                if status['plugins_remote']['ahead']:
+                    status['blockers'].append('Atelier plugins are ahead of or diverged from cached origin/main.')
             if plan['atelier_baseline']:
                 status['atelier_local_changes'] = self.atelier_git('diff', '--name-only', plan['atelier_baseline'],
                                                                    plan['atelier_revision']).splitlines()
@@ -568,6 +601,7 @@ class Updater:
             if (path.startswith(MANUAL) or path.endswith('/fish_plugins'))
             and not path.startswith(tuple(completed_prefixes)))
         status['verified_current_checkout'] = bool(status['last_verified_revision'] == revision
+            and status.get('plugins_revision') == status.get('plugins_last_verified_revision')
             and status.get('atelier_last_verified_revision') == status.get('atelier_revision') and not status['blockers'])
         return status
 
@@ -575,6 +609,10 @@ class Updater:
     def show_status(status):
         print('READ ONLY: cached origin/main, not a live network check. No files or services changed.')
         print('Checkout revision: ' + status['checkout_revision'][:12])
+        if status.get('plugins_revision'):
+            print('Plugins checkout: ' + status['plugins_revision'][:12] + ', last verified: '
+                  + (status.get('plugins_last_verified_revision') or 'unknown')[:12]
+                  + f", {status['plugins_remote']['behind']} incoming")
         if status.get('atelier_revision'):
             print('Atelier checkout: ' + status['atelier_revision'][:12] + ', last verified: '
                   + (status.get('atelier_last_verified_revision') or 'unknown')[:12]
@@ -618,7 +656,7 @@ class Updater:
 
             def report(self, state, label, detail=''):
                 super().report(state, label, detail)
-                if state == 'UNKNOWN' and label not in ('runtime appearance', 'authentication runtime', 'Fish plugins', 'casting runtime', 'keyring runtime'):
+                if state == 'UNKNOWN' and label not in ('runtime appearance', 'authentication runtime', 'Fish plugins', 'casting runtime', 'keyring runtime', 'Weather location', 'Codex CLI'):
                     self.blocking_unknown.append(label)
 
         audit = UpdateAudit(root=self.root, home=self.home, machine=plan['machine'])
@@ -626,12 +664,15 @@ class Updater:
         audit.packages(['stow'])
         for item in plan['items'] + (['access'] if plan['staged'] else []):
             audit.item(item, entries)
+        if plan['plugins_revision']:
+            audit.item('plugins', entries)
         print('\nAudit: ' + ', '.join(f'{audit.counts[state]} {state}' for state in ('OK', 'DRIFT', 'UNKNOWN')))
         if audit.counts['DRIFT'] or audit.blocking_unknown:
             raise UpdateError('Audit needs attention. No success revision was recorded; rerun after resolving it.')
 
     def verify_sources(self, plan, when):
         if (self.git('rev-parse', 'HEAD') != plan['revision'] or self.git('status', '--porcelain', '--untracked-files=no')
+                or self.plugins_revision() != plan['plugins_revision']
                 or self.atelier_revision() != plan['atelier_revision']):
             raise UpdateError(f'Checkout changed {when}. Rerun; no success revision recorded.')
 
@@ -647,7 +688,7 @@ class Updater:
         if plan['missing']:
             helper = next((name for name in ('paru', 'yay') if shutil.which(name)), None)
             self.run(([helper] if helper else ['sudo', 'pacman']) + ['-S', '--needed', *plan['missing']])
-            remaining = self.missing_packages(plan['items'], registry(self.root))
+            remaining = self.missing_packages(plan['items'] + (['plugins'] if plan['plugins_revision'] else []), registry(self.root))
             if remaining:
                 raise UpdateError('Required dependencies are still unsatisfied: ' + ' '.join(remaining))
         self.simulate_stow(plan['stow'])
@@ -686,6 +727,9 @@ class Updater:
                 raise UpdateError('Atelier is not ready. Inspect qs log -c atelier; no success revision recorded.')
             checks['quickshell'] = 'passed'
         self.audit(plan)
+        if plan['plugins_revision']:
+            self.plugins.validate_files()
+            checks['plugins'] = 'passed'
         checks['installed_scope'] = 'passed'
         self.verify_sources(plan, 'during the update')
         path = self.state_path(plan['machine'])
@@ -694,6 +738,8 @@ class Updater:
                     atelier_checkout=str(self.atelier_dir), atelier_revision=plan['atelier_revision'],
                     access_verified=plan['staged'],
                     verified_at=datetime.now(timezone.utc).isoformat(), checks=checks)
+        if plan['plugins_revision']:
+            data.update(plugins_checkout=str(self.plugins.repo), plugins_revision=plan['plugins_revision'])
         descriptor, temporary = tempfile.mkstemp(prefix='.update-', dir=path.parent)
         try:
             with os.fdopen(descriptor, 'w') as output:
@@ -762,7 +808,7 @@ class UpdateController:
             self.checked_at = datetime.now(timezone.utc).isoformat()
             from desktop_setup import SetupError
             from matrix_releases import ReleaseError
-            message = "Fetched dotfiles and Atelier origin/main. Nothing was installed."
+            message = "Fetched origin/main for all managed desktop repositories. Nothing was installed."
             try:
                 release = self.setup_manager.check_updates()
                 if release:
@@ -874,11 +920,17 @@ def main(argv=None):
         return 0
     with update_lock(updater.state_path(machine)):
         updater.validate()
-        if not args.non_interactive and not confirm('Fetch and fast-forward dotfiles and Atelier from origin/main? Linked applications may automatically reload changed files.'):
+        if not args.non_interactive and not confirm('Fetch and fast-forward dotfiles, Atelier and any managed plugins from origin/main? Linked applications may automatically reload changed files.'):
             raise UpdateError('Cancelled; checkout unchanged.')
         before = updater.git('rev-parse', 'HEAD')
         updater.fetch_origins()
         updater.preflight(args.machine)
+        plugin_target = None
+        if updater.plugins_revision():
+            try:
+                plugin_target = updater.plugins.target()
+            except PluginError as error:
+                raise UpdateError(str(error)) from None
         updater.atelier_revision()
         if updater.atelier_remote()['ahead']:
             raise UpdateError('Atelier main is ahead of or diverged from origin/main. Resolve it manually.')
@@ -889,9 +941,15 @@ def main(argv=None):
         updater.run(['git', 'merge', '--ff-only', 'origin/main'])
         after = updater.git('rev-parse', 'HEAD')
         changed = updater.git('diff', '--name-only', before, after).splitlines()
-        if any(path in changed for path in ('update.sh', 'scripts/update_desktop.py', 'scripts/check_setup.py')):
+        if any(path in changed for path in ('update.sh', 'scripts/update_desktop.py', 'scripts/check_setup.py', 'scripts/atelier_plugins.py')):
             raise UpdateError('Updater code changed. Rerun ./update.sh to use the new implementation before applying configuration.')
         updater.atelier_git('merge', '--ff-only', 'origin/main')
+        if plugin_target:
+            if updater.plugins.target() != plugin_target:
+                raise UpdateError('Plugin target changed during update. Review again.')
+            updater.plugins.git('merge', '--ff-only', plugin_target)
+            if updater.plugins_revision() != plugin_target:
+                raise UpdateError('Plugin revision changed during update. Review again.')
         machine, items, entries = updater.preflight(args.machine)
         plan = updater.plan(machine, items, entries)
         updater.show(plan)

@@ -4,6 +4,7 @@
     "components": {
       "hyprland": true,
       "quickshell": true,
+      "plugins": "preserve",
       "ai": true,
       "access": "preserve",
       "keyring": "preserve",

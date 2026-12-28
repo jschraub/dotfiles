@@ -485,6 +485,12 @@ class Audit:
                 self.report('UNKNOWN', 'Hyprland profile', 'use --machine mini-mecha or --machine oki-mecha')
         elif item == 'quickshell':
             self.quickshell()
+        elif item == 'plugins':
+            from atelier_plugins import PluginInstall
+            PluginInstall(self.home).audit(self.report)
+            for name in ('plugins.py', 'PluginPanel.qml', 'PluginsPanel.qml', 'plugin_preferences.py'):
+                relative = Path('.config/quickshell/atelier') / name
+                self.file(self.atelier_dir() / 'shell' / relative, self.home / relative, linked=True)
         elif item == 'greetd' and Path('/etc/atelier/access/greeter-selected').is_file():
             self.access()
         elif item in ['tty', 'greetd', 'upall', 'thunar', 'ai', 'theme', 'zed', 'access', 'casting', 'keyring']:
@@ -507,6 +513,7 @@ def main():
     parser.add_argument('items', nargs='*', help='setup item names, pam, or upall; default: all')
     parser.add_argument('--list', action='store_true', help='list supported items')
     parser.add_argument('--verbose', action='store_true', help='also print matching checks')
+    parser.add_argument('--check-codex', action='store_true', help='explicitly run codex login status, suppressing all raw output')
     parser.add_argument('--machine', choices=['mini-mecha', 'oki-mecha'], default=os.environ.get('HYPR_MACHINE'))
     args = parser.parse_args()
     if args.list:
@@ -516,6 +523,9 @@ def main():
     items = args.items or defaults
     if items == ['all']:
         items = defaults
+    if items is defaults and (Path(os.environ.get('XDG_CONFIG_HOME') or Path.home() / '.config')
+                              / 'dotfiles/atelier-plugins.json').is_file():
+        items.append('plugins')
     if any(item not in choices for item in items):
         parser.error('unknown item; use --list')
     machine = args.machine
@@ -531,6 +541,12 @@ def main():
     audit.packages(['stow'])
     for item in dict.fromkeys(items):
         audit.item(item, entries)
+    if args.check_codex:
+        from atelier_plugins import codex_status
+        state, detail = codex_status()
+        audit.report(state, 'Codex ChatGPT login', detail)
+        if state == 'OK' and not args.verbose:
+            print('[OK] ' + detail)
     print('\nSummary: ' + ', '.join(f'{audit.counts[state]} {state}' for state in ['OK', 'DRIFT', 'UNKNOWN']))
     return 1 if audit.counts['DRIFT'] else 2 if audit.counts['UNKNOWN'] else 0
 

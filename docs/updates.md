@@ -10,8 +10,8 @@ desktop-shell toggle updates
 
 - Opening the panel or **Refresh** (`Alt+R`) audits installed state and
   reads cached repository metadata. It never fetches or applies changes.
-- **Check for updates** (`Alt+C`) explicitly fetches `origin` for both dotfiles
-  and standalone Atelier, then checks
+- **Check for updates** (`Alt+C`) explicitly fetches `origin` for dotfiles,
+  standalone Atelier and any managed plugins, then checks
   Matrix Studio's package sources on machines where Matrix is selected. It never pulls,
   installs, deploys or writes a successful-deployment record. Git authentication
   is non-interactive and the fetch is bounded; failures are not retried.
@@ -130,6 +130,9 @@ The report tracks each repository separately. `atelier_revision`,
 `atelier_last_verified_revision` and `atelier_remote` describe the standalone
 checkout. Its local and incoming file lists are separate from the dotfiles lists.
 An incoming Atelier commit alone makes **Review update…** available.
+Managed plugin checkouts also report `plugins_revision`,
+`plugins_last_verified_revision` and `plugins_remote`. Plugin-only changes
+offer the same review.
 It reads cached `origin/main` metadata only, does not fetch, and reports local
 edits or profile conflicts as blockers without changing them.
 AI runtime and Thunar setup changes include explicit manual setup commands.
@@ -146,7 +149,7 @@ outside a graphical session are recorded as `not-tested`, not passed.
 Hardware/authentication checks remain manual. See [testing.md](testing.md) for
 the regression suite and its coverage limits.
 
-`upall` runs **dotfiles + Atelier** as one stage after repository/AUR/Flatpak
+`upall` runs **dotfiles + Atelier** (plus managed plugins) as one stage after repository/AUR/Flatpak
 updates, before refreshing Cachy-Update. `update.sh` checks both origins even
 when dotfiles has no incoming commits. Fish passes `ATELIER_DIR` (default
 `~/code/atelier`) and keeps the combined log in `dotfiles.log`.
@@ -261,7 +264,7 @@ fish --no-config ~/.config/upall/custom.fish
   without this checkout, run `./install-atelier.sh --ensure-checkout` first.
   Independent changes to either repository trigger a new plan. The installer
   receives the reviewed Atelier commit via `--revision` and skips its own pull.
-  The two fast-forwards are separate operations. If one succeeds and a later
+  The repository fast-forwards are separate operations. If one succeeds and a later
   step stops, resolve the blocker and rerun.
 - `--check` and `--dry-run` do not fetch, install, reload, acquire an update lock,
   or write a success record. They describe **the current checkout**, not unseen
@@ -296,6 +299,49 @@ without bootstrapping/updating Fisher or Tide. Changed plugin lists are reported
 for manual review. External skills, Matrix, console/system installers and old
 login/lock activation are not executed; changed bootstrap/policy scripts are
 reported as manual follow-ups.
+
+## Optional Atelier plugins
+
+Once the current Atelier host is installed, run:
+
+```sh
+./setup.sh plugins
+./check-setup.sh --verbose plugins
+./update.sh
+```
+
+Use `./setup.sh quickshell plugins` on a fresh machine. The plugin item is
+excluded from `all`. Selecting it opts this account into updating executable
+code from [atelier-plugins](https://github.com/jschraub/atelier-plugins) through
+`upall`. The installed checkout is `$XDG_DATA_HOME/atelier/plugins` (default
+`~/.local/share/atelier/plugins`), separate from any development clone. Setup
+can adopt a clean clone of the expected repository at this location. It refuses
+foreign files, other remotes and local changes. The account marker lives in
+`~/.config/dotfiles/atelier-plugins.json`.
+
+With no existing `plugins` key, setup selects **Keep Awake and Weather**.
+The interactive prompt accepts a nearby town's `latitude,longitude` in decimal
+degrees. Enter skips the location. Weather stays offline until configured.
+Only the weather provider sends the coordinates to Open-Meteo. Setup and audit
+never request forecasts. To configure later, set the `weather` entry's
+`settings.latitude` and `settings.longitude` to numbers in
+`~/.config/atelier/config.json`. `settings.unit` accepts `C` or `F`.
+Existing plugin arrays (including `[]`), order, location and other preferences
+are preserved. Open **Plugins** in the command center and press **Alt+R**
+after installation. **Weather → Settings** lets you change coordinates and
+units. The manager applies saved changes immediately and retains disabled
+plugin preferences in `disabledPlugins`.
+
+Codex usage stays disabled by default. If enabled separately, the normal audit
+checks CLI availability. `./check-setup.sh plugins --check-codex` explicitly
+runs `codex login status` and reports only whether it recognizes a ChatGPT
+login. It never starts login, runs inference or fetches quota.
+
+The next successful `./update.sh` records the installed plugin commit alongside
+dotfiles and Atelier. Routine updates validate incoming plugin entry points
+before fast-forwarding. A failed audit leaves the last verified record intact.
+The managed checkout must stay clean. `upall` does not clone missing plugins
+or rewrite preferences. Restore a missing checkout with `./setup.sh plugins`.
 
 ## Native authentication updates
 

@@ -39,7 +39,7 @@ STOW_NO_FOLDING=0
 #   STOW[id]    space-separated stow package dirs to link
 #   HANDLER[id] optional function name overriding the generic install+stow
 
-ORDER=(hyprland quickshell ai access keyring ghostty fish thunar gaming backgrounds avatars zed opencode theme casting cloudflare-skills mattpocock-skills matrix greetd tty)
+ORDER=(hyprland quickshell ai access keyring ghostty fish thunar gaming backgrounds avatars zed opencode theme casting cloudflare-skills mattpocock-skills matrix greetd tty plugins)
 
 declare -A LABEL PKGS STOW HANDLER OPTIONAL
 
@@ -51,6 +51,10 @@ LABEL[quickshell]="Atelier desktop: bar, launcher, shortcuts, panels, network an
 PKGS[quickshell]="quickshell>=0.3.2 inter-font ttf-cascadia-code-nerd python python-gobject ghostty xdg-terminal-exec xdg-utils networkmanager bluez bluez-utils blueman pavucontrol gnome-network-displays wireplumber jq libnotify brightnessctl playerctl polkit wl-clipboard"
 STOW[quickshell]=""
 HANDLER[quickshell]=handle_quickshell
+LABEL[plugins]="Atelier plugins: Keep Awake and Weather by default, preserve existing selections"
+OPTIONAL[plugins]=1
+PKGS[plugins]="git python>=3.11"
+HANDLER[plugins]=handle_plugins
 
 LABEL[access]="Atelier login and lock screens (stage first; explicit tested activation)"
 OPTIONAL[access]=1
@@ -321,6 +325,12 @@ handle_ai() {
 handle_cloudflare_skills() { delegate setup-cloudflare-skills.sh; }
 handle_mattpocock_skills()  { delegate setup-mattpocock-skills.sh; }
 handle_matrix()            { delegate install-matrix.sh; }
+handle_plugins() {
+    pkg_install ${PKGS[plugins]} || return
+    local -a args=()
+    [[ $DRY_RUN -eq 1 ]] && args+=(--dry-run)
+    python3 -B "$SCRIPT_DIR/scripts/atelier_plugins.py" "${args[@]}"
+}
 handle_quickshell() {
     pkg_install ${PKGS[quickshell]} || return
     if [[ "$DRY_RUN" != 1 ]] && ! command -v qs >/dev/null; then

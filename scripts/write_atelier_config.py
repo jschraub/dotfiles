@@ -49,10 +49,11 @@ def write_config(*, root=ROOT, home=None, config_home=None, machine=None, dry_ru
     if target.exists():
         try:
             loaded = json.loads(target.read_text())
-            if isinstance(loaded, dict):
-                existing = loaded
+            if not isinstance(loaded, dict) or loaded.get('version', 1) != 1:
+                raise ValueError()
+            existing = loaded
         except (OSError, ValueError):
-            existing = {}
+            raise SystemExit('Invalid Atelier configuration. Review config.json before updating.') from None
 
     detected = detect_machine(machine, config_home=config_home)
     hyprpaper = '~/.config/hypr/hyprpaper-oki-mecha.conf' if detected == 'oki-mecha' else '~/.config/hypr/hyprpaper.conf'
@@ -82,7 +83,7 @@ def write_config(*, root=ROOT, home=None, config_home=None, machine=None, dry_ru
     try:
         with os.fdopen(fd, 'w') as handle:
             handle.write(rendered)
-        os.chmod(tmp, 0o644)
+        os.chmod(tmp, 0o600)
         os.replace(tmp, target)
     finally:
         Path(tmp).unlink(missing_ok=True)
